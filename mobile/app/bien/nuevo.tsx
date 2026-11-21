@@ -17,6 +17,7 @@ import { ArrowLeft, QrCode, PlusCircle, Building, User, ChevronDown } from 'luci
 import apiClient from '../../src/services/apiClient';
 import { Oficina, Trabajador, EstadoConservacion } from '../../src/types';
 import { MARCONA_COLORS } from '../../src/theme/styles';
+import { dataCache, CACHE_KEYS, DEFAULT_TTLS } from '../../src/store/dataCache';
 
 export default function NuevoBienScreen() {
   const router = useRouter();
@@ -42,21 +43,56 @@ export default function NuevoBienScreen() {
 
   const [saving, setSaving] = useState(false);
 
+  const loadRelacionesFresh = async () => {
+    try {
+      const [ofRes, trabRes] = await Promise.all([
+        apiClient.get('/oficinas'),
+        apiClient.get('/trabajadores'),
+      ]);
+
+      if (ofRes.data.success) {
+        const freshOf: Oficina[] = Array.isArray(ofRes.data.data) ? ofRes.data.data : [];
+        setOficinas(freshOf);
+        dataCache.set(CACHE_KEYS.OFICINAS, freshOf, DEFAULT_TTLS.OFICINAS);
+        setSelectedOficina((prev) => {
+          if (!prev) return freshOf[0] || null;
+          const exists = freshOf.find((o) => o.id === prev.id);
+          return exists || freshOf[0] || null;
+        });
+      }
+
+      if (trabRes.data.success) {
+        const freshTrab: Trabajador[] = Array.isArray(trabRes.data.data) ? trabRes.data.data : [];
+        setTrabajadores(freshTrab);
+        dataCache.set(CACHE_KEYS.TRABAJADORES, freshTrab, DEFAULT_TTLS.TRABAJADORES);
+        setSelectedTrabajador((prev) => {
+          if (!prev) return null;
+          const exists = freshTrab.find((t) => t.id === prev.id);
+          return exists || null;
+        });
+      }
+    } catch {
+      // Ignorar error
+    }
+  };
+
   useEffect(() => {
+    // 1. Cargar instantáneamente desde caché si existe
     Promise.all([
-      apiClient.get('/oficinas'),
-      apiClient.get('/trabajadores'),
-    ])
-      .then(([ofRes, trabRes]) => {
-        if (ofRes.data.success && ofRes.data.data.length > 0) {
-          setOficinas(ofRes.data.data);
-          setSelectedOficina(ofRes.data.data[0]);
-        }
-        if (trabRes.data.success) {
-          setTrabajadores(trabRes.data.data);
-        }
-      })
-      .catch(() => {});
+      dataCache.get<Oficina[]>(CACHE_KEYS.OFICINAS),
+      dataCache.get<Trabajador[]>(CACHE_KEYS.TRABAJADORES),
+    ]).then(([cachedOf, cachedTrab]) => {
+      if (cachedOf?.data && cachedOf.data.length > 0) {
+        setOficinas(cachedOf.data);
+        setSelectedOficina((prev) => prev || cachedOf.data[0]);
+      }
+      if (cachedTrab?.data && cachedTrab.data.length > 0) {
+        setTrabajadores(cachedTrab.data);
+      }
+    });
+
+    // 2. Revalidar obligatoriamente en segundo plano con la API
+    loadRelacionesFresh();
   }, []);
 
   const handleRegistrarBien = async () => {
@@ -83,6 +119,12 @@ export default function NuevoBienScreen() {
       });
 
       if (res.data.success) {
+        await Promise.all([
+          dataCache.invalidate(CACHE_KEYS.DASHBOARD),
+          dataCache.invalidate(CACHE_KEYS.BIENES),
+          dataCache.invalidate(CACHE_KEYS.TRABAJADORES),
+        ]);
+
         Alert.alert('¡Bien Registrado!', 'El activo patrimonial fue creado exitosamente.', [
           {
             text: 'Ver Ficha',
@@ -214,7 +256,10 @@ export default function NuevoBienScreen() {
             <Text style={styles.label}>Oficina de Asignación *</Text>
             <TouchableOpacity
               style={styles.selectorBtn}
-              onPress={() => setOficinaModalVisible(true)}
+              onPress={() => {
+                setOficinaModalVisible(true);
+                loadRelacionesFresh();
+              }}
               activeOpacity={0.8}
             >
               <View style={styles.selectorLeft}>
@@ -232,7 +277,10 @@ export default function NuevoBienScreen() {
             <Text style={styles.label}>Responsable / Custodio (Opcional)</Text>
             <TouchableOpacity
               style={styles.selectorBtn}
-              onPress={() => setTrabajadorModalVisible(true)}
+              onPress={() => {
+                setTrabajadorModalVisible(true);
+                loadRelacionesFresh();
+              }}
               activeOpacity={0.8}
             >
               <View style={styles.selectorLeft}>

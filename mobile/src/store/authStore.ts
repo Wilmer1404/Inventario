@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { User } from '../types';
+import { clearAllCache } from './dataCache';
 
 const TOKEN_KEY = '@patrimonio_marcona_token';
 const USER_KEY = '@patrimonio_marcona_user';
@@ -28,5 +29,10 @@ export const authStore = {
 
   async clearAuth(): Promise<void> {
     await AsyncStorage.multiRemove([TOKEN_KEY, USER_KEY]);
+    await clearAllCache();
+  },
+
+  async logout(): Promise<void> {
+    await this.clearAuth();
   },
 };

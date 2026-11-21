@@ -6,7 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\StoreBienRequest;
 use App\Http\Resources\Api\V1\BienResource;
 use App\Models\Bien;
-use App\Models\CampanaInventario;
+use App\Models\VerificacionInventario;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -18,10 +18,14 @@ class BienController extends Controller
 
     /**
      * Listar bienes patrimoniales con filtros opcionales (search, oficina, estado_inventario).
+     * Optimizado sin N+1, con eager loading estricto y resolución masiva de verificaciones.
      */
     public function index(Request $request): JsonResponse
     {
-        $query = Bien::with(['oficina', 'trabajador', 'verificaciones']);
+        $query = Bien::with([
+            'oficina:id,codigo,nombre,sigla',
+            'trabajador:id,dni,nombre_completo,cargo,oficina_id',
+        ]);
 
         // Filtro por oficina
         if ($request->filled('oficina_id')) {
@@ -50,55 +54,102 @@ class BienController extends Controller
             });
         }
 
-        // Filtro por estado en campaña activa (TODOS, INVENTARIADO, PENDIENTE, FALTANTE)
-        if ($request->filled('estado_inventario')) {
-            $estadoFiltro = strtoupper(trim($request->input('estado_inventario')));
-            $campanaActiva = CampanaInventario::where('estado', 'ACTIVA')->first();
+        // Filtro por estado de conservación (BUENO, REGULAR, MALO, EN_REPARACION, BAJA)
+        if ($request->filled('estado_conservacion') && strtoupper($request->input('estado_conservacion')) !== 'TODOS') {
+            $query->where('estado_conservacion', strtoupper(trim($request->input('estado_conservacion'))));
+        }
 
-            if ($campanaActiva && in_array($estadoFiltro, ['INVENTARIADO', 'PENDIENTE', 'FALTANTE'])) {
-                if ($estadoFiltro === 'INVENTARIADO') {
-                    $query->whereHas('verificaciones', function ($sub) use ($campanaActiva) {
-                        $sub->where('campana_id', $campanaActiva->id)
-                            ->whereNotIn('estado_verificado', ['FALTANTE', 'NO_LOCALIZADO']);
-                    });
-                } elseif ($estadoFiltro === 'FALTANTE') {
-                    $query->whereHas('verificaciones', function ($sub) use ($campanaActiva) {
-                        $sub->where('campana_id', $campanaActiva->id)
-                            ->whereIn('estado_verificado', ['FALTANTE', 'NO_LOCALIZADO']);
-                    });
-                } elseif ($estadoFiltro === 'PENDIENTE') {
-                    $query->whereDoesntHave('verificaciones', function ($sub) use ($campanaActiva) {
-                        $sub->where('campana_id', $campanaActiva->id);
-                    });
-                }
+        // Filtro por categoría
+        if ($request->filled('categoria') && strtoupper($request->input('categoria')) !== 'TODOS') {
+            $query->where('categoria', trim($request->input('categoria')));
+        }
+
+        // Campaña activa para filtros de inventario y resolución de estados
+        $campanaActiva = BienResource::getCampanaActiva();
+
+        // Filtro por estado en campaña activa (TODOS, INVENTARIADO, PENDIENTE, FALTANTE)
+        if ($request->filled('estado_inventario') && $campanaActiva) {
+            $estadoFiltro = strtoupper(trim($request->input('estado_inventario')));
+
+            if ($estadoFiltro === 'INVENTARIADO') {
+                $query->whereHas('verificaciones', function ($sub) use ($campanaActiva) {
+                    $sub->where('campana_id', $campanaActiva->id)
+                        ->whereNotIn('estado_verificado', ['FALTANTE', 'NO_LOCALIZADO']);
+                });
+            } elseif ($estadoFiltro === 'FALTANTE') {
+                $query->whereHas('verificaciones', function ($sub) use ($campanaActiva) {
+                    $sub->where('campana_id', $campanaActiva->id)
+                        ->whereIn('estado_verificado', ['FALTANTE', 'NO_LOCALIZADO']);
+                });
+            } elseif ($estadoFiltro === 'PENDIENTE') {
+                $query->whereDoesntHave('verificaciones', function ($sub) use ($campanaActiva) {
+                    $sub->where('campana_id', $campanaActiva->id);
+                });
             }
         }
 
-        $bienes = $query->orderBy('id', 'desc')->paginate($request->input('per_page', 20));
+        $perPage = (int) $request->input('per_page', 25);
+        $bienes = $query->orderBy('id', 'desc')->paginate($perPage);
+
+        // Optimización N+1: cargar en UNA sola consulta todas las verificaciones de la página actual
+        if ($campanaActiva && $bienes->isNotEmpty()) {
+            $bienIds = $bienes->pluck('id');
+            $verificaciones = VerificacionInventario::where('campana_id', $campanaActiva->id)
+                ->whereIn('bien_id', $bienIds)
+                ->with('user:id,name')
+                ->get()
+                ->keyBy('bien_id');
+
+            foreach ($bienes as $bien) {
+                $bien->include_otros_bienes = false;
+                $verif = $verificaciones->get($bien->id);
+                if ($verif) {
+                    $bien->setRelation('activeVerificacion', $verif);
+                    $est = strtoupper($verif->estado_verificado);
+                    $bien->estado_inventario_calculado = in_array($est, ['FALTANTE', 'NO_LOCALIZADO']) ? 'FALTANTE' : 'INVENTARIADO';
+                } else {
+                    $bien->estado_inventario_calculado = 'PENDIENTE';
+                }
+            }
+        } else {
+            foreach ($bienes as $bien) {
+                $bien->include_otros_bienes = false;
+                $bien->estado_inventario_calculado = 'PENDIENTE';
+            }
+        }
+
+        $paginationData = [
+            'current_page' => $bienes->currentPage(),
+            'last_page' => $bienes->lastPage(),
+            'per_page' => $bienes->perPage(),
+            'total' => $bienes->total(),
+        ];
 
         return $this->successResponse([
             'items' => BienResource::collection($bienes),
-            'pagination' => [
-                'current_page' => $bienes->currentPage(),
-                'last_page' => $bienes->lastPage(),
-                'per_page' => $bienes->perPage(),
-                'total' => $bienes->total(),
-            ],
+            'pagination' => $paginationData,
+            'meta' => $paginationData,
         ], 'Listado de bienes obtenido.');
     }
 
     /**
      * Localizar bien patrimonial mediante su código QR.
+     * Carga completa de detalles y kit vinculado en <= 3-4 consultas totales.
      */
     public function showByQr(string $codigo_qr): JsonResponse
     {
-        $bien = Bien::with(['oficina', 'trabajador', 'verificaciones'])
+        $bien = Bien::with([
+            'oficina:id,codigo,nombre,sigla',
+            'trabajador:id,dni,nombre_completo,cargo,oficina_id',
+        ])
             ->where('codigo_qr', trim($codigo_qr))
             ->first();
 
         if (! $bien) {
             return $this->errorResponse("No se encontró ningún bien patrimonial con el código QR '{$codigo_qr}'.", 404);
         }
+
+        $this->hydrateBienDetalle($bien);
 
         return $this->successResponse(new BienResource($bien), 'Bien patrimonial localizado exitosamente.');
     }
@@ -109,7 +160,7 @@ class BienController extends Controller
     public function store(StoreBienRequest $request): JsonResponse
     {
         $bien = Bien::create($request->validated());
-        $bien->load(['oficina', 'trabajador', 'verificaciones']);
+        $this->hydrateBienDetalle($bien);
 
         return $this->successResponse(new BienResource($bien), 'Bien patrimonial registrado exitosamente.', 201);
     }
@@ -119,7 +170,7 @@ class BienController extends Controller
      */
     public function show(Bien $bien): JsonResponse
     {
-        $bien->load(['oficina', 'trabajador', 'verificaciones']);
+        $this->hydrateBienDetalle($bien);
 
         return $this->successResponse(new BienResource($bien), 'Detalle del bien recuperado.');
     }
@@ -143,7 +194,7 @@ class BienController extends Controller
             'observaciones',
         ]));
 
-        $bien->load(['oficina', 'trabajador', 'verificaciones']);
+        $this->hydrateBienDetalle($bien);
 
         return $this->successResponse(new BienResource($bien), 'Bien patrimonial actualizado exitosamente.');
     }
@@ -178,11 +229,81 @@ class BienController extends Controller
 
         $bien->foto_url = $fotoUrl;
         $bien->save();
-        $bien->load(['oficina', 'trabajador', 'verificaciones']);
+
+        $this->hydrateBienDetalle($bien);
 
         return $this->successResponse([
             'foto_url' => $fotoUrl,
             'bien' => new BienResource($bien),
         ], 'Foto del bien subida y actualizada exitosamente.');
+    }
+
+    /**
+     * Helper de alto rendimiento: carga en un máximo de 3-4 consultas SQL
+     * las relaciones, verificación activa y otros bienes vinculados al responsable.
+     */
+    protected function hydrateBienDetalle(Bien $bien): void
+    {
+        if (! $bien->relationLoaded('oficina') || ! $bien->relationLoaded('trabajador')) {
+            $bien->load([
+                'oficina:id,codigo,nombre,sigla',
+                'trabajador:id,dni,nombre_completo,cargo,oficina_id',
+            ]);
+        }
+
+        $campanaActiva = BienResource::getCampanaActiva();
+
+        // Query 1 de verificación activa
+        $verificacion = null;
+        if ($campanaActiva) {
+            $verificacion = VerificacionInventario::where('campana_id', $campanaActiva->id)
+                ->where('bien_id', $bien->id)
+                ->with('user:id,name')
+                ->latest('fecha_verificacion')
+                ->first();
+        }
+
+        $bien->setRelation('activeVerificacion', $verificacion);
+
+        if ($verificacion) {
+            $est = strtoupper($verificacion->estado_verificado);
+            $bien->estado_inventario_calculado = in_array($est, ['FALTANTE', 'NO_LOCALIZADO']) ? 'FALTANTE' : 'INVENTARIADO';
+        } else {
+            $bien->estado_inventario_calculado = 'PENDIENTE';
+        }
+
+        // Query 2 de otros bienes asignados al mismo trabajador con sus estados
+        $otrosBienesFormateados = [];
+        if ($bien->trabajador_id) {
+            $otros = Bien::where('trabajador_id', $bien->trabajador_id)
+                ->where('id', '!=', $bien->id)
+                ->select('id', 'codigo_qr', 'nombre', 'foto_url')
+                ->with(['verificaciones' => function ($q) use ($campanaActiva) {
+                    if ($campanaActiva) {
+                        $q->where('campana_id', $campanaActiva->id);
+                    }
+                }])
+                ->get();
+
+            $otrosBienesFormateados = $otros->map(function ($otro) use ($campanaActiva) {
+                $verifOtro = $campanaActiva ? $otro->verificaciones->firstWhere('campana_id', $campanaActiva->id) : null;
+                $estadoOtro = 'PENDIENTE';
+                if ($verifOtro) {
+                    $est = strtoupper($verifOtro->estado_verificado);
+                    $estadoOtro = in_array($est, ['FALTANTE', 'NO_LOCALIZADO']) ? 'FALTANTE' : 'INVENTARIADO';
+                }
+
+                return [
+                    'id' => $otro->id,
+                    'codigo_qr' => $otro->codigo_qr,
+                    'nombre' => $otro->nombre,
+                    'foto_url' => $otro->foto_url,
+                    'estado_inventario_actual' => $estadoOtro,
+                ];
+            })->values()->all();
+        }
+
+        $bien->otros_bienes_formateados = $otrosBienesFormateados;
+        $bien->include_otros_bienes = true;
     }
 }

@@ -6,6 +6,8 @@ use App\Http\Controllers\Api\V1\CampanaController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\KitController;
 use App\Http\Controllers\Api\V1\OficinaController;
+use App\Http\Controllers\Api\V1\QrLoteController;
+use App\Http\Controllers\Api\V1\ReporteController;
 use App\Http\Controllers\Api\V1\TrabajadorController;
 use Illuminate\Support\Facades\Route;
 
@@ -34,10 +36,13 @@ Route::prefix('v1')->group(function () {
 
         // Oficinas municipales
         Route::get('/oficinas', [OficinaController::class, 'index']);
+        Route::post('/oficinas', [OficinaController::class, 'store']);
+        Route::put('/oficinas/{oficina}', [OficinaController::class, 'update']);
 
         // Trabajadores municipales
         Route::get('/trabajadores', [TrabajadorController::class, 'index']);
         Route::post('/trabajadores', [TrabajadorController::class, 'store']);
+        Route::put('/trabajadores/{trabajador}', [TrabajadorController::class, 'update']);
 
         // Bienes patrimoniales y escaneo QR
         Route::get('/bienes/qr/{codigo_qr}', [BienController::class, 'showByQr']);
@@ -53,10 +58,28 @@ Route::prefix('v1')->group(function () {
         // Campañas de inventario y verificaciones
         Route::prefix('campanas')->group(function () {
             Route::get('/', [CampanaController::class, 'index']);
+            Route::post('/', [CampanaController::class, 'store']);
             Route::get('/activa', [CampanaController::class, 'activa']);
+            Route::patch('/{campana}/cerrar', [CampanaController::class, 'cerrar']);
             Route::get('/{campana_id}/resumen', [CampanaController::class, 'verificaciones']);
         });
 
         Route::post('/verificaciones', [CampanaController::class, 'storeVerificacion']);
+
+        // Reportes oficiales para auditoría y emisión de actas
+        Route::prefix('reportes')->group(function () {
+            Route::get('/inventario-general', [ReporteController::class, 'inventarioGeneral']);
+            Route::get('/faltantes', [ReporteController::class, 'faltantes']);
+            Route::get('/por-oficina', [ReporteController::class, 'porOficina']);
+            Route::get('/movimientos', [ReporteController::class, 'movimientos']);
+            Route::get('/acta-trabajador/{trabajador}', [ReporteController::class, 'actaTrabajador']);
+        });
+
+        // Control de lotes y correlativos QR
+        Route::prefix('qr')->group(function () {
+            Route::get('/siguiente', [QrLoteController::class, 'siguiente']);
+            Route::post('/generar-lote', [QrLoteController::class, 'generarLote']);
+            Route::get('/lotes', [QrLoteController::class, 'lotes']);
+        });
     });
 });

@@ -24,6 +24,7 @@ import {
 import apiClient from '../../src/services/apiClient';
 import { CampanaInventario } from '../../src/types';
 import { MARCONA_COLORS } from '../../src/theme/styles';
+import { dataCache, CACHE_KEYS } from '../../src/store/dataCache';
 
 export default function EscanearScreen() {
   const router = useRouter();
@@ -100,6 +101,11 @@ export default function EscanearScreen() {
               estado_verificado: 'CONFORME',
               observacion: 'Verificación en modo escaneo rápido',
             });
+
+            await Promise.all([
+              dataCache.invalidate(CACHE_KEYS.DASHBOARD),
+              dataCache.invalidate(CACHE_KEYS.BIENES),
+            ]);
 
             setSuccessBanner(`¡Bien ${code} verificado con éxito!`);
             setTimeout(() => setSuccessBanner(null), 2500);

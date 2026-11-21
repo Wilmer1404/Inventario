@@ -9,7 +9,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import {
   Bell,
   Megaphone,
@@ -23,32 +23,54 @@ import { EscudoMarcona } from '../../src/components/EscudoMarcona';
 import { BienThumbnail } from '../../src/components/BienThumbnail';
 import { CampanaInventario, User } from '../../src/types';
 import { MARCONA_COLORS } from '../../src/theme/styles';
+import { dataCache, CACHE_KEYS, DEFAULT_TTLS } from '../../src/store/dataCache';
 
 export default function DashboardScreen() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
   const [campana, setCampana] = useState<CampanaInventario | null>(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
 
-  const loadDashboardData = useCallback(async () => {
+  const loadDashboardData = useCallback(async (forceRefresh = false) => {
     try {
+      // 1. Cargar usuario de sesión
       const storedUser = await authStore.getUser();
       if (storedUser) setUser(storedUser);
 
+      // 2. Si no es pull-to-refresh, verificar caché primero (Stale-While-Revalidate)
+      if (!forceRefresh) {
+        const cached = await dataCache.get<CampanaInventario>(CACHE_KEYS.DASHBOARD);
+        if (cached?.data) {
+          setCampana(cached.data);
+          setInitialLoading(false);
+        }
+      }
+
+      // 3. Petición obligatoria al backend en segundo plano (True SWR)
       const res = await apiClient.get('/campanas/activa');
       if (res.data.success) {
-        setCampana(res.data.data);
+        if (!res.data.data) {
+          setCampana(null);
+          await dataCache.invalidate(CACHE_KEYS.DASHBOARD);
+        } else {
+          setCampana(res.data.data);
+          await dataCache.set(CACHE_KEYS.DASHBOARD, res.data.data, DEFAULT_TTLS.DASHBOARD);
+        }
       }
     } catch {
-      // Manejo seguro de error
+      // Manejo tolerante a fallos
     } finally {
       setRefreshing(false);
+      setInitialLoading(false);
     }
   }, []);
 
-  useEffect(() => {
-    loadDashboardData();
-  }, [loadDashboardData]);
+  useFocusEffect(
+    useCallback(() => {
+      loadDashboardData();
+    }, [loadDashboardData])
+  );
 
   const totalBienes = campana?.total_bienes ?? 0;
   const inventariados = campana?.inventariados ?? 0;
@@ -87,71 +109,92 @@ export default function DashboardScreen() {
             refreshing={refreshing}
             onRefresh={() => {
               setRefreshing(true);
-              loadDashboardData();
+              loadDashboardData(true);
             }}
             colors={[MARCONA_COLORS.red]}
             tintColor={MARCONA_COLORS.red}
           />
         }
       >
-        {/* Pill de Campaña Activa */}
-        <View style={styles.campaignPill}>
-          <View style={styles.campaignPillLeft}>
-            <Megaphone size={14} color={MARCONA_COLORS.gold} />
-            <Text style={styles.campaignPillText} numberOfLines={1}>
-              Campaña: {campana?.nombre || 'Inventario 2026'}
-            </Text>
-          </View>
-          <Text style={styles.campaignPillCount}>{totalBienes} bienes</Text>
-        </View>
-
-        {/* Tarjeta de Avance General */}
-        <View style={styles.card}>
-          <View style={styles.advanceHeader}>
-            <Text style={styles.advanceTitle}>Avance General</Text>
-            <Text style={styles.advancePercent}>{porcentaje}%</Text>
-          </View>
-
-          {/* Barra de Progreso */}
-          <View style={styles.progressTrack}>
-            <View
-              style={[
-                styles.progressBar,
-                { width: `${Math.min(100, Math.max(0, porcentaje))}%` },
-              ]}
-            />
-          </View>
-
-          {/* 3 mini-tarjetas en fila horizontal */}
-          <View style={styles.metricsRow}>
-            <View style={[styles.metricCard, { backgroundColor: '#DCFCE7' }]}>
-              <Text style={[styles.metricNumber, { color: MARCONA_COLORS.green }]}>
-                {inventariados}
-              </Text>
-              <Text style={[styles.metricLabel, { color: MARCONA_COLORS.green }]}>
-                Inventariados
-              </Text>
-            </View>
-
-            <View style={[styles.metricCard, { backgroundColor: '#FEF3C7' }]}>
-              <Text style={[styles.metricNumber, { color: MARCONA_COLORS.gold }]}>
-                {pendientes}
-              </Text>
-              <Text style={[styles.metricLabel, { color: MARCONA_COLORS.gold }]}>
-                Pendientes
-              </Text>
-            </View>
-
-            <View style={[styles.metricCard, { backgroundColor: '#FEE2E2' }]}>
-              <Text style={[styles.metricNumber, { color: MARCONA_COLORS.red }]}>
-                {faltantes}
-              </Text>
-              <Text style={[styles.metricLabel, { color: MARCONA_COLORS.red }]}>
-                Faltantes
-              </Text>
+        {/* Renderizado de Skeletons solo si no hay datos en memoria ni caché en primera carga */}
+        {initialLoading && !campana ? (
+          <View style={styles.skeletonContainer}>
+            <View style={styles.skeletonPill} />
+            <View style={styles.skeletonCard}>
+              <View style={styles.skeletonTitleRow}>
+                <View style={[styles.skeletonBlock, { width: 120, height: 16 }]} />
+                <View style={[styles.skeletonBlock, { width: 50, height: 28 }]} />
+              </View>
+              <View style={[styles.skeletonBlock, { width: '100%', height: 10, borderRadius: 5, marginBottom: 14 }]} />
+              <View style={styles.metricsRow}>
+                <View style={[styles.skeletonBlock, { flex: 1, height: 56, borderRadius: 12 }]} />
+                <View style={[styles.skeletonBlock, { flex: 1, height: 56, borderRadius: 12 }]} />
+                <View style={[styles.skeletonBlock, { flex: 1, height: 56, borderRadius: 12 }]} />
+              </View>
             </View>
           </View>
-        </View>
+        ) : (
+          <>
+            {/* Pill de Campaña Activa */}
+            <View style={styles.campaignPill}>
+              <View style={styles.campaignPillLeft}>
+                <Megaphone size={14} color={campana ? MARCONA_COLORS.gold : MARCONA_COLORS.slate400} />
+                <Text style={styles.campaignPillText} numberOfLines={1}>
+                  {campana?.nombre ? `Campaña: ${campana.nombre}` : 'Sin campaña activa'}
+                </Text>
+              </View>
+              <Text style={styles.campaignPillCount}>{totalBienes} bienes</Text>
+            </View>
+
+            {/* Tarjeta de Avance General */}
+            <View style={styles.card}>
+              <View style={styles.advanceHeader}>
+                <Text style={styles.advanceTitle}>Avance General</Text>
+                <Text style={styles.advancePercent}>{porcentaje}%</Text>
+              </View>
+
+              {/* Barra de Progreso */}
+              <View style={styles.progressTrack}>
+                <View
+                  style={[
+                    styles.progressBar,
+                    { width: `${Math.min(100, Math.max(0, porcentaje))}%` },
+                  ]}
+                />
+              </View>
+
+              {/* 3 mini-tarjetas en fila horizontal */}
+              <View style={styles.metricsRow}>
+                <View style={[styles.metricCard, { backgroundColor: '#DCFCE7' }]}>
+                  <Text style={[styles.metricNumber, { color: MARCONA_COLORS.green }]}>
+                    {inventariados}
+                  </Text>
+                  <Text style={[styles.metricLabel, { color: MARCONA_COLORS.green }]}>
+                    Inventariados
+                  </Text>
+                </View>
+
+                <View style={[styles.metricCard, { backgroundColor: '#FEF3C7' }]}>
+                  <Text style={[styles.metricNumber, { color: MARCONA_COLORS.gold }]}>
+                    {pendientes}
+                  </Text>
+                  <Text style={[styles.metricLabel, { color: MARCONA_COLORS.gold }]}>
+                    Pendientes
+                  </Text>
+                </View>
+
+                <View style={[styles.metricCard, { backgroundColor: '#FEE2E2' }]}>
+                  <Text style={[styles.metricNumber, { color: MARCONA_COLORS.red }]}>
+                    {faltantes}
+                  </Text>
+                  <Text style={[styles.metricLabel, { color: MARCONA_COLORS.red }]}>
+                    Faltantes
+                  </Text>
+                </View>
+              </View>
+            </View>
+          </>
+        )}
 
         {/* Fila de 2 Acciones Rápidas */}
         <View style={styles.actionsRow}>
@@ -193,9 +236,9 @@ export default function DashboardScreen() {
             </TouchableOpacity>
           </View>
 
-          {escaneos.length === 0 ? (
+          {escaneos.length === 0 && !initialLoading ? (
             <View style={styles.emptyCard}>
-              <Text style={styles.emptyText}>No hay escaneos registrados aún.</Text>
+              <Text style={styles.emptyText}>Aún no hay escaneos registrados</Text>
             </View>
           ) : (
             escaneos.map((item) => (
@@ -522,5 +565,31 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
     color: MARCONA_COLORS.green,
+  },
+  skeletonContainer: {
+    marginBottom: 14,
+  },
+  skeletonPill: {
+    height: 38,
+    backgroundColor: MARCONA_COLORS.slate200,
+    borderRadius: 12,
+    marginBottom: 14,
+  },
+  skeletonCard: {
+    backgroundColor: MARCONA_COLORS.white,
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: MARCONA_COLORS.slate200,
+  },
+  skeletonTitleRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 14,
+  },
+  skeletonBlock: {
+    backgroundColor: MARCONA_COLORS.slate200,
+    borderRadius: 6,
   },
 });

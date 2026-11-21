@@ -1,28 +1,81 @@
-import { useState } from 'react';
-import { HeaderBar } from './components/HeaderBar';
-import { Sidebar } from './components/Sidebar';
+import React from 'react';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { AdminLayout } from './layouts/AdminLayout';
+import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { BienesPage } from './pages/BienesPage';
+import { GeneradorQrPage } from './pages/GeneradorQrPage';
+import { OficinasTrabajadoresPage } from './pages/OficinasTrabajadoresPage';
 import { KitsPage } from './pages/KitsPage';
+import { CampanasReportesPage } from './pages/CampanasReportesPage';
+
+const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
+  const { user, loading } = useAuth();
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen bg-[#F8FAFC]">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-8 h-8 border-3 border-red-700 border-t-transparent rounded-full animate-spin" />
+          <p className="text-xs font-semibold text-slate-500">Cargando plataforma...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Navigate to="/login" replace />;
+  }
+
+  return <>{children}</>;
+};
+
+const PublicOnlyRoute = ({ children }: { children: React.ReactNode }) => {
+  const { user, loading } = useAuth();
+
+  if (loading) return null;
+  if (user) return <Navigate to="/" replace />;
+  return <>{children}</>;
+};
 
 export function App() {
-  const [currentTab, setCurrentTab] = useState<'dashboard' | 'bienes' | 'kits' | 'campanas'>('dashboard');
-
   return (
-    <div className="flex flex-col min-h-screen bg-slate-50 font-sans">
-      <HeaderBar userRole="ADMIN" userName="Admin Marcona" />
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          {/* Ruta pública */}
+          <Route
+            path="/login"
+            element={
+              <PublicOnlyRoute>
+                <LoginPage />
+              </PublicOnlyRoute>
+            }
+          />
 
-      <div className="flex flex-1">
-        <Sidebar currentTab={currentTab} onTabChange={(tab) => setCurrentTab(tab as any)} />
+          {/* Rutas administrativas protegidas bajo AdminLayout */}
+          <Route
+            path="/"
+            element={
+              <ProtectedRoute>
+                <AdminLayout />
+              </ProtectedRoute>
+            }
+          >
+            <Route index element={<DashboardPage />} />
+            <Route path="bienes" element={<BienesPage />} />
+            <Route path="generador-qr" element={<GeneradorQrPage />} />
+            <Route path="oficinas-trabajadores" element={<OficinasTrabajadoresPage />} />
+            <Route path="kits" element={<KitsPage />} />
+            <Route path="campanas-reportes" element={<CampanasReportesPage />} />
+          </Route>
 
-        <main className="flex-1 p-8 overflow-y-auto max-w-7xl">
-          {currentTab === 'dashboard' && <DashboardPage />}
-          {currentTab === 'bienes' && <BienesPage />}
-          {currentTab === 'kits' && <KitsPage />}
-          {currentTab === 'campanas' && <DashboardPage />}
-        </main>
-      </div>
-    </div>
+          {/* Fallback */}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
   );
 }
 

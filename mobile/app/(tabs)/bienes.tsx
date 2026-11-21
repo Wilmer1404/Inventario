@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useRef } from 'react';
 import {
   View,
   Text,
@@ -12,12 +12,13 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import { Search, ChevronDown, Building, PackageOpen } from 'lucide-react-native';
 import apiClient from '../../src/services/apiClient';
 import { BienThumbnail } from '../../src/components/BienThumbnail';
 import { Bien, Oficina, EstadoInventario } from '../../src/types';
 import { MARCONA_COLORS } from '../../src/theme/styles';
+import { dataCache, CACHE_KEYS, DEFAULT_TTLS } from '../../src/store/dataCache';
 
 export default function BienesScreen() {
   const router = useRouter();
@@ -25,58 +26,139 @@ export default function BienesScreen() {
   const [bienes, setBienes] = useState<Bien[]>([]);
   const [totalCount, setTotalCount] = useState<number>(0);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(true);
 
   // Filtros
-  const [search, setSearch] = useState('');
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [estadoFilter, setEstadoFilter] = useState<'TODOS' | EstadoInventario>('TODOS');
   const [selectedOficina, setSelectedOficina] = useState<Oficina | null>(null);
   const [oficinas, setOficinas] = useState<Oficina[]>([]);
   const [oficinaModalVisible, setOficinaModalVisible] = useState(false);
 
-  // Cargar oficinas
-  useEffect(() => {
-    apiClient
-      .get('/oficinas')
-      .then((res) => {
-        if (res.data.success) {
-          setOficinas(res.data.data);
-        }
-      })
-      .catch(() => {});
-  }, []);
+  // 300ms Debounce en la barra de búsqueda
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const fetchBienes = useCallback(async () => {
+  const handleSearchChange = (text: string) => {
+    setSearchInput(text);
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    debounceTimerRef.current = setTimeout(() => {
+      setDebouncedSearch(text);
+      setPage(1);
+    }, 300);
+  };
+
+  // Cargar oficinas con SWR y revalidación obligatoria
+  const loadOficinasFresh = useCallback(async () => {
     try {
-      setLoading(true);
-      const params: any = {};
-
-      if (search.trim()) {
-        params.search = search.trim();
+      const cached = await dataCache.get<Oficina[]>(CACHE_KEYS.OFICINAS);
+      if (cached?.data) {
+        setOficinas(cached.data);
       }
-
-      if (selectedOficina) {
-        params.oficina_id = selectedOficina.id;
-      }
-
-      if (estadoFilter !== 'TODOS') {
-        params.estado_inventario = estadoFilter;
-      }
-
-      const res = await apiClient.get('/bienes', { params });
+      const res = await apiClient.get('/oficinas');
       if (res.data.success) {
-        setBienes(res.data.data.items || []);
-        setTotalCount(res.data.data.pagination?.total ?? res.data.data.items?.length ?? 0);
+        const fresh: Oficina[] = Array.isArray(res.data.data) ? res.data.data : [];
+        setOficinas(fresh);
+        dataCache.set(CACHE_KEYS.OFICINAS, fresh, DEFAULT_TTLS.OFICINAS);
+        if (selectedOficina && !fresh.some((o) => o.id === selectedOficina.id)) {
+          setSelectedOficina(null);
+        }
       }
     } catch {
-      // Manejo seguro
-    } finally {
-      setLoading(false);
+      // Ignorar error
     }
-  }, [search, selectedOficina, estadoFilter]);
+  }, [selectedOficina]);
 
   useEffect(() => {
-    fetchBienes();
-  }, [fetchBienes]);
+    loadOficinasFresh();
+  }, [loadOficinasFresh]);
+
+  const fetchBienes = useCallback(
+    async (targetPage = 1, append = false) => {
+      const isFirstPage = targetPage === 1;
+
+      // Caché instantáneo en primera carga sin filtros (SWR sin bloqueo de revalidación)
+      if (isFirstPage && !debouncedSearch && !selectedOficina && estadoFilter === 'TODOS' && !append) {
+        const cached = await dataCache.get<{ items: Bien[]; total: number }>(CACHE_KEYS.BIENES);
+        if (cached?.data) {
+          setBienes(cached.data.items);
+          setTotalCount(cached.data.total);
+          setLoading(false);
+        }
+      }
+
+      try {
+        if (isFirstPage) {
+          if (bienes.length === 0) setLoading(true);
+        } else {
+          setLoadingMore(true);
+        }
+
+        const params: any = {
+          page: targetPage,
+          per_page: 25,
+        };
+
+        if (debouncedSearch.trim()) {
+          params.search = debouncedSearch.trim();
+        }
+
+        if (selectedOficina) {
+          params.oficina_id = selectedOficina.id;
+        }
+
+        if (estadoFilter !== 'TODOS') {
+          params.estado_inventario = estadoFilter;
+        }
+
+        const res = await apiClient.get('/bienes', { params });
+        if (res.data.success) {
+          const items: Bien[] = Array.isArray(res.data.data?.items) ? res.data.data.items : [];
+          const total: number =
+            res.data.data?.pagination?.total ?? items.length;
+
+          if (append) {
+            setBienes((prev) => [...prev, ...items]);
+          } else {
+            setBienes(items);
+            // Guardar en caché si es listado base (incluso si está vacío)
+            if (!debouncedSearch && !selectedOficina && estadoFilter === 'TODOS') {
+              dataCache.set(CACHE_KEYS.BIENES, { items, total }, DEFAULT_TTLS.BIENES);
+            }
+          }
+
+          setTotalCount(total);
+          setHasMore(items.length >= 25);
+          setPage(targetPage);
+        }
+      } catch {
+        // Manejo silencioso tolerante a fallos
+      } finally {
+        setLoading(false);
+        setLoadingMore(false);
+      }
+    },
+    [debouncedSearch, selectedOficina, estadoFilter, bienes.length]
+  );
+
+  useEffect(() => {
+    fetchBienes(1, false);
+  }, [debouncedSearch, selectedOficina, estadoFilter]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadOficinasFresh();
+      fetchBienes(1, false);
+    }, [loadOficinasFresh, fetchBienes])
+  );
+
+  const handleEndReached = () => {
+    if (!loading && !loadingMore && hasMore) {
+      fetchBienes(page + 1, true);
+    }
+  };
 
   const renderItem = ({ item }: { item: Bien }) => {
     const estado = item.estado_inventario_actual || 'PENDIENTE';
@@ -151,16 +233,15 @@ export default function BienesScreen() {
       </View>
 
       <View style={styles.container}>
-        {/* Barra de Búsqueda de Altura 44px */}
+        {/* Barra de Búsqueda de Altura 44px con Debounce de 300ms */}
         <View style={styles.searchBar}>
           <Search size={18} color={MARCONA_COLORS.slate500} />
           <TextInput
             style={styles.searchInput}
             placeholder="Buscar por QR, serie, marca o trabajador..."
             placeholderTextColor={MARCONA_COLORS.slate400}
-            value={search}
-            onChangeText={setSearch}
-            onSubmitEditing={fetchBienes}
+            value={searchInput}
+            onChangeText={handleSearchChange}
             returnKeyType="search"
           />
         </View>
@@ -181,7 +262,10 @@ export default function BienesScreen() {
                     styles.chip,
                     isActive ? styles.chipActive : styles.chipInactive,
                   ]}
-                  onPress={() => setEstadoFilter(est)}
+                  onPress={() => {
+                    setEstadoFilter(est);
+                    setPage(1);
+                  }}
                   activeOpacity={0.8}
                 >
                   <Text
@@ -216,7 +300,10 @@ export default function BienesScreen() {
 
           <TouchableOpacity
             style={styles.filterBtn}
-            onPress={() => setOficinaModalVisible(true)}
+            onPress={() => {
+              setOficinaModalVisible(true);
+              loadOficinasFresh();
+            }}
             activeOpacity={0.7}
           >
             <Text style={styles.filterBtnText}>Filtrar</Text>
@@ -224,11 +311,24 @@ export default function BienesScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Listado Principal de Bienes */}
-        {loading ? (
-          <View style={styles.loaderBox}>
-            <ActivityIndicator size="large" color={MARCONA_COLORS.red} />
-            <Text style={styles.loaderText}>Cargando catálogo...</Text>
+        {/* Listado Principal de Bienes Optimizado */}
+        {loading && bienes.length === 0 ? (
+          <View style={styles.skeletonList}>
+            {[1, 2, 3, 4, 5].map((i) => (
+              <View key={i} style={styles.skeletonCard}>
+                <View style={styles.skeletonHeaderRow}>
+                  <View style={[styles.skeletonBlock, { width: 90, height: 18 }]} />
+                  <View style={[styles.skeletonBlock, { width: 75, height: 18, borderRadius: 999 }]} />
+                </View>
+                <View style={styles.skeletonBodyRow}>
+                  <View style={[styles.skeletonBlock, { width: 52, height: 52, borderRadius: 12 }]} />
+                  <View style={{ flex: 1, marginLeft: 12 }}>
+                    <View style={[styles.skeletonBlock, { width: '80%', height: 14, marginBottom: 8 }]} />
+                    <View style={[styles.skeletonBlock, { width: '55%', height: 12 }]} />
+                  </View>
+                </View>
+              </View>
+            ))}
           </View>
         ) : (
           <FlatList
@@ -237,6 +337,19 @@ export default function BienesScreen() {
             renderItem={renderItem}
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.listContent}
+            initialNumToRender={10}
+            maxToRenderPerBatch={10}
+            windowSize={5}
+            removeClippedSubviews={Platform.OS === 'android'}
+            onEndReached={handleEndReached}
+            onEndReachedThreshold={0.4}
+            ListFooterComponent={
+              loadingMore ? (
+                <View style={{ paddingVertical: 14, alignItems: 'center' }}>
+                  <ActivityIndicator size="small" color={MARCONA_COLORS.red} />
+                </View>
+              ) : undefined
+            }
             ListEmptyComponent={
               <View style={styles.emptyCard}>
                 <PackageOpen size={48} color={MARCONA_COLORS.slate400} />
@@ -275,6 +388,7 @@ export default function BienesScreen() {
                 onPress={() => {
                   setSelectedOficina(null);
                   setOficinaModalVisible(false);
+                  setPage(1);
                 }}
               >
                 <Text
@@ -299,6 +413,7 @@ export default function BienesScreen() {
                     onPress={() => {
                       setSelectedOficina(of);
                       setOficinaModalVisible(false);
+                      setPage(1);
                     }}
                   >
                     <Text
@@ -445,17 +560,6 @@ const styles = StyleSheet.create({
     color: MARCONA_COLORS.blue,
     marginRight: 4,
   },
-  loaderBox: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  loaderText: {
-    fontSize: 12,
-    color: MARCONA_COLORS.slate400,
-    fontWeight: '600',
-    marginTop: 10,
-  },
   listContent: {
     paddingBottom: 24,
   },
@@ -558,6 +662,30 @@ const styles = StyleSheet.create({
     color: MARCONA_COLORS.slate400,
     textAlign: 'center',
     marginTop: 4,
+  },
+  skeletonList: {
+    paddingBottom: 24,
+  },
+  skeletonCard: {
+    backgroundColor: MARCONA_COLORS.white,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: MARCONA_COLORS.slate200,
+    padding: 14,
+    marginBottom: 10,
+  },
+  skeletonHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  skeletonBodyRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  skeletonBlock: {
+    backgroundColor: MARCONA_COLORS.slate200,
+    borderRadius: 6,
   },
   modalBackdrop: {
     flex: 1,

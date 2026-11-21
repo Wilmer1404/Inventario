@@ -6,12 +6,12 @@ import {
   TouchableOpacity,
   ActivityIndicator,
   Alert,
-  Image,
   StyleSheet,
   Platform,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
 import {
   ArrowLeft,
   QrCode,
@@ -23,6 +23,7 @@ import apiClient from '../../src/services/apiClient';
 import { BienThumbnail } from '../../src/components/BienThumbnail';
 import { Bien, BienVinculadoResumen, CampanaInventario } from '../../src/types';
 import { MARCONA_COLORS } from '../../src/theme/styles';
+import { dataCache, CACHE_KEYS } from '../../src/store/dataCache';
 
 export default function FichaBienScreen() {
   const { qr } = useLocalSearchParams<{ qr: string }>();
@@ -58,9 +59,11 @@ export default function FichaBienScreen() {
     }
   }, [qr]);
 
-  useEffect(() => {
-    fetchBienData();
-  }, [fetchBienData]);
+  useFocusEffect(
+    useCallback(() => {
+      fetchBienData();
+    }, [fetchBienData])
+  );
 
   const handleConfirmarInventario = async () => {
     if (!bien) return;
@@ -77,6 +80,11 @@ export default function FichaBienScreen() {
       });
 
       if (res.data.success) {
+        await Promise.all([
+          dataCache.invalidate(CACHE_KEYS.DASHBOARD),
+          dataCache.invalidate(CACHE_KEYS.BIENES),
+        ]);
+
         setBien((prev) =>
           prev
             ? {
@@ -160,7 +168,9 @@ export default function FichaBienScreen() {
               <Image
                 source={{ uri: bien.foto_url }}
                 style={StyleSheet.absoluteFill}
-                resizeMode="cover"
+                contentFit="cover"
+                cachePolicy="memory-disk"
+                transition={150}
               />
             ) : (
               <View style={styles.photoPlaceholder}>

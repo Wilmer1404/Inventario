@@ -3,29 +3,56 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\Api\V1\BienResource;
 use App\Models\Bien;
 use App\Models\CampanaInventario;
+use App\Models\Oficina;
 use App\Models\VerificacionInventario;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class CampanaController extends Controller
 {
     use ApiResponse;
 
     /**
-     * Listado de campañas de inventario.
+     * Listado de campañas de inventario con métricas de cierre/avance.
      */
     public function index(): JsonResponse
     {
-        $campanas = CampanaInventario::orderBy('anio', 'desc')->get();
+        $totalBienesActual = Bien::count();
+        $campanas = CampanaInventario::orderBy('anio', 'desc')->orderBy('id', 'desc')->get();
 
-        return $this->successResponse($campanas, 'Listado de campañas obtenido.');
+        $verifsPerCampana = VerificacionInventario::whereNotIn('estado_verificado', ['FALTANTE', 'NO_LOCALIZADO'])
+            ->selectRaw('campana_id, count(distinct bien_id) as inventariados')
+            ->groupBy('campana_id')
+            ->pluck('inventariados', 'campana_id');
+
+        $data = $campanas->map(function ($c) use ($totalBienesActual, $verifsPerCampana) {
+            $inv = (int) ($verifsPerCampana[$c->id] ?? 0);
+            $pct = $totalBienesActual > 0 ? (int) round(($inv / $totalBienesActual) * 100) : 0;
+
+            return [
+                'id' => $c->id,
+                'nombre' => $c->nombre,
+                'anio' => $c->anio,
+                'fecha_inicio' => $c->fecha_inicio?->format('Y-m-d') ?? $c->fecha_inicio,
+                'fecha_fin' => $c->fecha_fin?->format('Y-m-d') ?? $c->fecha_fin,
+                'estado' => $c->estado,
+                'total_bienes' => $totalBienesActual,
+                'inventariados' => $inv,
+                'porcentaje_avance' => $pct,
+                'created_at' => $c->created_at?->toIso8601String(),
+            ];
+        });
+
+        return $this->successResponse($data, 'Listado de campañas obtenido.');
     }
 
     /**
-     * Campaña de inventario activa con métricas de avance y escaneos recientes.
+     * Campaña de inventario activa con métricas de avance global, desglose por oficina y escaneos recientes.
      */
     public function activa(): JsonResponse
     {
@@ -34,21 +61,63 @@ class CampanaController extends Controller
             ->first();
 
         if (! $campana) {
-            return $this->errorResponse('No existe una campaña de inventario activa en este momento.', 404);
+            return $this->successResponse(null, 'No hay campaña activa.');
         }
 
         $totalBienes = Bien::count();
-        $verificaciones = VerificacionInventario::where('campana_id', $campana->id)->get();
+        $campanaId = $campana->id;
 
-        $faltantesCount = $verificaciones->whereIn('estado_verificado', ['FALTANTE', 'NO_LOCALIZADO'])->count();
-        $inventariadosCount = $verificaciones->whereNotIn('estado_verificado', ['FALTANTE', 'NO_LOCALIZADO'])->count();
-        $verificadosCount = $verificaciones->pluck('bien_id')->unique()->count();
+        // Conteos agregados directamente en la base de datos (0 modelos en memoria)
+        $faltantesCount = VerificacionInventario::where('campana_id', $campanaId)
+            ->whereIn('estado_verificado', ['FALTANTE', 'NO_LOCALIZADO'])
+            ->count();
+
+        $inventariadosCount = VerificacionInventario::where('campana_id', $campanaId)
+            ->whereNotIn('estado_verificado', ['FALTANTE', 'NO_LOCALIZADO'])
+            ->count();
+
+        $verificadosCount = VerificacionInventario::where('campana_id', $campanaId)
+            ->distinct('bien_id')
+            ->count('bien_id');
+
         $pendientesCount = max(0, $totalBienes - $verificadosCount);
         $porcentajeAvance = $totalBienes > 0 ? (int) round(($inventariadosCount / $totalBienes) * 100) : 0;
 
-        // Últimos 5 bienes verificados con oficina y estado
-        $escaneosRecientes = VerificacionInventario::where('campana_id', $campana->id)
-            ->with(['bien.oficina'])
+        // Avance de inventario desglosado por oficina (3 consultas SQL agregadas, 0 N+1)
+        $oficinas = Oficina::where('activo', true)->orderBy('nombre')->get(['id', 'nombre', 'sigla']);
+
+        $bienesPerOficina = Bien::selectRaw('oficina_id, count(*) as total')
+            ->groupBy('oficina_id')
+            ->pluck('total', 'oficina_id');
+
+        $inventariadosPerOficina = VerificacionInventario::join('bienes', 'verificaciones_inventario.bien_id', '=', 'bienes.id')
+            ->where('verificaciones_inventario.campana_id', $campanaId)
+            ->whereNotIn('verificaciones_inventario.estado_verificado', ['FALTANTE', 'NO_LOCALIZADO'])
+            ->selectRaw('bienes.oficina_id, count(distinct verificaciones_inventario.bien_id) as inventariados')
+            ->groupBy('bienes.oficina_id')
+            ->pluck('inventariados', 'oficina_id');
+
+        $avancePorOficina = $oficinas->map(function ($of) use ($bienesPerOficina, $inventariadosPerOficina) {
+            $tot = (int) ($bienesPerOficina[$of->id] ?? 0);
+            $inv = (int) ($inventariadosPerOficina[$of->id] ?? 0);
+            $pct = $tot > 0 ? (int) round(($inv / $tot) * 100) : 0;
+
+            return [
+                'oficina_id' => $of->id,
+                'nombre' => $of->nombre,
+                'sigla' => $of->sigla,
+                'total_bienes' => $tot,
+                'inventariados' => $inv,
+                'porcentaje' => $pct,
+            ];
+        })->values()->all();
+
+        // Últimos 5 bienes verificados con eager loading específico de columnas
+        $escaneosRecientes = VerificacionInventario::where('campana_id', $campanaId)
+            ->with([
+                'bien:id,codigo_qr,nombre,categoria,foto_url,oficina_id',
+                'bien.oficina:id,nombre,sigla',
+            ])
             ->latest('fecha_verificacion')
             ->take(5)
             ->get()
@@ -78,8 +147,56 @@ class CampanaController extends Controller
             'pendientes' => $pendientesCount,
             'faltantes' => $faltantesCount,
             'porcentaje_avance' => $porcentajeAvance,
+            'avance_por_oficina' => $avancePorOficina,
             'escaneos_recientes' => $escaneosRecientes,
         ], 'Campaña de inventario activa recuperada exitosamente.');
+    }
+
+    /**
+     * Crear una nueva campaña de inventario.
+     * Si se crea como ACTIVA, marca la anterior como CERRADA en una transacción.
+     */
+    public function store(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'nombre' => ['required', 'string', 'max:255'],
+            'anio' => ['required', 'integer', 'min:2020', 'max:2050'],
+            'fecha_inicio' => ['required', 'date'],
+            'fecha_fin' => ['required', 'date', 'after_or_equal:fecha_inicio'],
+            'estado' => ['nullable', 'in:ACTIVA,CERRADA'],
+        ]);
+
+        $estado = $validated['estado'] ?? 'ACTIVA';
+        $campana = null;
+
+        DB::transaction(function () use ($validated, $estado, &$campana) {
+            if ($estado === 'ACTIVA') {
+                CampanaInventario::where('estado', 'ACTIVA')->update(['estado' => 'CERRADA']);
+            }
+
+            $campana = CampanaInventario::create([
+                'nombre' => $validated['nombre'],
+                'anio' => $validated['anio'],
+                'fecha_inicio' => $validated['fecha_inicio'],
+                'fecha_fin' => $validated['fecha_fin'],
+                'estado' => $estado,
+            ]);
+
+            BienResource::resetCache();
+        });
+
+        return $this->successResponse($campana, 'Campaña de inventario registrada exitosamente.', 201);
+    }
+
+    /**
+     * Cerrar formalmente una campaña de inventario.
+     */
+    public function cerrar(CampanaInventario $campana): JsonResponse
+    {
+        $campana->update(['estado' => 'CERRADA']);
+        BienResource::resetCache();
+
+        return $this->successResponse($campana, 'Campaña de inventario cerrada exitosamente.');
     }
 
     /**

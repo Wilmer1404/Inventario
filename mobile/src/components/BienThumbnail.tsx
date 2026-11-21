@@ -1,5 +1,6 @@
 import React from 'react';
-import { View, Image, StyleSheet, StyleProp, ViewStyle } from 'react-native';
+import { View, StyleSheet, StyleProp, ViewStyle } from 'react-native';
+import { Image } from 'expo-image';
 import { Laptop, Monitor, Printer, Mouse, Package } from 'lucide-react-native';
 import { MARCONA_COLORS } from '../theme/styles';
 
@@ -25,7 +26,9 @@ export const BienThumbnail: React.FC<BienThumbnailProps> = ({
           { width: size, height: size, borderRadius: Math.round(size * 0.22) },
           style as any,
         ]}
-        resizeMode="cover"
+        contentFit="cover"
+        cachePolicy="memory-disk"
+        transition={150}
       />
     );
   }

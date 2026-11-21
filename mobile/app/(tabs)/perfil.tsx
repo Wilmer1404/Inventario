@@ -18,9 +18,11 @@ import {
   Building,
   Server,
   Calendar,
+  RefreshCw,
 } from 'lucide-react-native';
 import apiClient from '../../src/services/apiClient';
 import { authStore } from '../../src/store/authStore';
+import { clearAllCache } from '../../src/store/dataCache';
 import { EscudoMarcona } from '../../src/components/EscudoMarcona';
 import { CampanaInventario, User as UserType } from '../../src/types';
 import { MARCONA_COLORS } from '../../src/theme/styles';
@@ -44,6 +46,30 @@ export default function PerfilScreen() {
       })
       .catch(() => {});
   }, []);
+
+  const [syncing, setSyncing] = useState(false);
+
+  const handleSyncData = async () => {
+    try {
+      setSyncing(true);
+      await clearAllCache();
+      const [u, cRes] = await Promise.all([
+        authStore.getUser(),
+        apiClient.get('/campanas/activa').catch(() => ({ data: { success: false, data: null } })),
+      ]);
+      if (u) setUser(u);
+      if (cRes.data.success) setCampana(cRes.data.data);
+
+      Alert.alert(
+        'Sincronización Completa',
+        'Se ha vaciado la memoria caché local. Los datos de oficinas, trabajadores, bienes y campañas se han actualizado directamente desde el servidor.'
+      );
+    } catch {
+      Alert.alert('Error', 'No se pudo sincronizar los datos.');
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const handleLogout = () => {
     Alert.alert(
@@ -156,6 +182,19 @@ export default function PerfilScreen() {
             </Text>
           </View>
         </View>
+
+        {/* Botón Sincronizar datos ahora */}
+        <TouchableOpacity
+          style={styles.syncBtn}
+          onPress={handleSyncData}
+          disabled={syncing}
+          activeOpacity={0.88}
+        >
+          <RefreshCw size={18} color={MARCONA_COLORS.blue} />
+          <Text style={styles.syncText}>
+            {syncing ? 'Sincronizando...' : 'Sincronizar datos ahora'}
+          </Text>
+        </TouchableOpacity>
 
         {/* Botón Cerrar Sesión */}
         <TouchableOpacity
@@ -354,6 +393,24 @@ const styles = StyleSheet.create({
   },
   logoutText: {
     color: MARCONA_COLORS.red,
+    fontWeight: '800',
+    fontSize: 14,
+    marginLeft: 8,
+  },
+  syncBtn: {
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1.5,
+    borderColor: '#BFDBFE',
+    height: 48,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 14,
+    marginBottom: 4,
+  },
+  syncText: {
+    color: MARCONA_COLORS.blue,
     fontWeight: '800',
     fontSize: 14,
     marginLeft: 8,

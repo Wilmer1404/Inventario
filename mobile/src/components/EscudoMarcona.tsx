@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Image, StyleSheet, ViewStyle, StyleProp } from 'react-native';
+import { View, StyleSheet, ViewStyle, StyleProp } from 'react-native';
+import { Image } from 'expo-image';
 import { Shield } from 'lucide-react-native';
 import { MARCONA_COLORS } from '../theme/styles';
 
@@ -29,7 +30,9 @@ export const EscudoMarcona: React.FC<EscudoMarconaProps> = ({ size = 64, style }
     <Image
       source={require('../../assets/images/escudo-marcona.png')}
       style={[{ width: size, height: size }, style as any]}
-      resizeMode="contain"
+      contentFit="contain"
+      cachePolicy="memory-disk"
+      transition={0}
       onError={() => setHasError(true)}
     />
   );

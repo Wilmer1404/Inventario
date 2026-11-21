@@ -9,6 +9,37 @@ use Illuminate\Http\Resources\Json\JsonResource;
 
 class BienResource extends JsonResource
 {
+    protected static ?CampanaInventario $cachedCampanaActiva = null;
+    protected static bool $campanaActivaLoaded = false;
+
+    /**
+     * Obtiene o cachea la campaña activa durante el ciclo de vida de la petición.
+     */
+    public static function getCampanaActiva(): ?CampanaInventario
+    {
+        if (! static::$campanaActivaLoaded) {
+            static::$cachedCampanaActiva = CampanaInventario::where('estado', 'ACTIVA')->first();
+            static::$campanaActivaLoaded = true;
+        }
+
+        return static::$cachedCampanaActiva;
+    }
+
+    /**
+     * Permite fijar o resetear la campaña activa en pruebas o contextos controlados.
+     */
+    public static function setCampanaActiva(?CampanaInventario $campana): void
+    {
+        static::$cachedCampanaActiva = $campana;
+        static::$campanaActivaLoaded = true;
+    }
+
+    public static function resetCache(): void
+    {
+        static::$cachedCampanaActiva = null;
+        static::$campanaActivaLoaded = false;
+    }
+
     /**
      * Transform the resource into an array.
      *
@@ -16,53 +47,58 @@ class BienResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        // Buscar campaña activa para evaluar estado en inventario
-        $campanaActiva = CampanaInventario::where('estado', 'ACTIVA')->first();
+        $campanaActiva = static::getCampanaActiva();
 
+        // 1. Determinar verificación activa
         $verificacion = null;
-        if ($campanaActiva) {
-            if ($this->relationLoaded('verificaciones')) {
-                $verificacion = $this->verificaciones->firstWhere('campana_id', $campanaActiva->id);
+        if ($this->resource->relationLoaded('activeVerificacion')) {
+            $verificacion = $this->resource->activeVerificacion;
+        } elseif ($campanaActiva && $this->relationLoaded('verificaciones')) {
+            $verificacion = $this->verificaciones->firstWhere('campana_id', $campanaActiva->id);
+        } elseif ($campanaActiva) {
+            $verificacion = $this->verificaciones()
+                ->where('campana_id', $campanaActiva->id)
+                ->with('user:id,name')
+                ->latest('fecha_verificacion')
+                ->first();
+        }
+
+        // 2. Determinar estado de inventario
+        $estadoInventario = $this->resource->estado_inventario_calculado ?? null;
+        if (! $estadoInventario) {
+            if ($verificacion) {
+                $estadoStr = strtoupper($verificacion->estado_verificado);
+                $estadoInventario = in_array($estadoStr, ['FALTANTE', 'NO_LOCALIZADO']) ? 'FALTANTE' : 'INVENTARIADO';
             } else {
-                $verificacion = $this->verificaciones()
-                    ->where('campana_id', $campanaActiva->id)
-                    ->with('user')
-                    ->latest('fecha_verificacion')
-                    ->first();
+                $estadoInventario = 'PENDIENTE';
             }
         }
 
-        $estadoInventario = 'PENDIENTE';
-        if ($verificacion) {
-            $estadoStr = strtoupper($verificacion->estado_verificado);
-            if (in_array($estadoStr, ['FALTANTE', 'NO_LOCALIZADO'])) {
-                $estadoInventario = 'FALTANTE';
-            } else {
-                $estadoInventario = 'INVENTARIADO';
-            }
-        }
-
-        // Otros bienes asignados al mismo trabajador (para la ficha del bien y detalle QR)
+        // 3. Otros bienes asignados al mismo trabajador:
+        // Solo se incluyen en detalle individual (show / showByQr) evitando N+1 en index
         $otrosBienes = [];
-        if ($this->trabajador_id) {
-            $otrosBienes = Bien::where('trabajador_id', $this->trabajador_id)
-                ->where('id', '!=', $this->id)
-                ->with(['verificaciones' => function ($q) use ($campanaActiva) {
-                    if ($campanaActiva) {
-                        $q->where('campana_id', $campanaActiva->id);
-                    }
-                }])
-                ->get()
-                ->map(function ($otro) use ($campanaActiva) {
+        $includeOtros = (bool) ($this->resource->include_otros_bienes ?? false);
+
+        if ($includeOtros) {
+            if (isset($this->resource->otros_bienes_formateados)) {
+                $otrosBienes = $this->resource->otros_bienes_formateados;
+            } elseif ($this->trabajador_id) {
+                $otros = Bien::where('trabajador_id', $this->trabajador_id)
+                    ->where('id', '!=', $this->id)
+                    ->select('id', 'codigo_qr', 'nombre', 'foto_url')
+                    ->with(['verificaciones' => function ($q) use ($campanaActiva) {
+                        if ($campanaActiva) {
+                            $q->where('campana_id', $campanaActiva->id);
+                        }
+                    }])
+                    ->get();
+
+                $otrosBienes = $otros->map(function ($otro) use ($campanaActiva) {
                     $verifOtro = $campanaActiva ? $otro->verificaciones->firstWhere('campana_id', $campanaActiva->id) : null;
                     $estadoOtro = 'PENDIENTE';
                     if ($verifOtro) {
                         $est = strtoupper($verifOtro->estado_verificado);
-                        if (in_array($est, ['FALTANTE', 'NO_LOCALIZADO'])) {
-                            $estadoOtro = 'FALTANTE';
-                        } else {
-                            $estadoOtro = 'INVENTARIADO';
-                        }
+                        $estadoOtro = in_array($est, ['FALTANTE', 'NO_LOCALIZADO']) ? 'FALTANTE' : 'INVENTARIADO';
                     }
 
                     return [
@@ -72,7 +108,8 @@ class BienResource extends JsonResource
                         'foto_url' => $otro->foto_url,
                         'estado_inventario_actual' => $estadoOtro,
                     ];
-                });
+                })->values()->all();
+            }
         }
 
         return [
@@ -89,12 +126,12 @@ class BienResource extends JsonResource
             'foto_url' => $this->foto_url,
             'observaciones' => $this->observaciones,
             'oficina' => $this->whenLoaded('oficina', function () {
-                return [
+                return $this->oficina ? [
                     'id' => $this->oficina->id,
                     'codigo' => $this->oficina->codigo,
                     'nombre' => $this->oficina->nombre,
                     'sigla' => $this->oficina->sigla,
-                ];
+                ] : null;
             }),
             'trabajador' => $this->whenLoaded('trabajador', function () {
                 return $this->trabajador ? [

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -12,7 +12,7 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -26,6 +26,7 @@ import apiClient from '../../src/services/apiClient';
 import { BienThumbnail } from '../../src/components/BienThumbnail';
 import { Bien, Trabajador } from '../../src/types';
 import { MARCONA_COLORS } from '../../src/theme/styles';
+import { dataCache, CACHE_KEYS, DEFAULT_TTLS } from '../../src/store/dataCache';
 
 interface SessionBienItem {
   id: number;
@@ -54,51 +55,61 @@ export default function VincularScreen() {
   const [qrInput, setQrInput] = useState('');
   const [loadingAdd, setLoadingAdd] = useState(false);
 
-  // Cargar trabajador inicial y catálogo inicial
-  useEffect(() => {
-    apiClient
-      .get('/trabajadores')
-      .then((res) => {
-        if (res.data.success && res.data.data.length > 0) {
-          const first = res.data.data[0];
-          setTrabajador(first);
-
-          apiClient
-            .get(`/kits/trabajador/${first.id}`)
-            .then((kitRes) => {
-              if (kitRes.data.success && kitRes.data.data.bienes?.length > 0) {
-                setBienesSession(
-                  kitRes.data.data.bienes.map((b: Bien) => ({
-                    id: b.id,
-                    codigo_qr: b.codigo_qr,
-                    nombre: b.nombre,
-                    categoria: b.categoria,
-                    foto_url: b.foto_url,
-                  }))
-                );
-              }
-            })
-            .catch(() => {});
-        }
-      })
-      .catch(() => {});
-  }, []);
-
-  const openWorkerSelector = async () => {
-    setWorkerModalVisible(true);
+  const loadTrabajadoresFresh = useCallback(async (searchQuery = '') => {
     try {
-      setLoadingWorkers(true);
+      if (searchQuery) setLoadingWorkers(true);
       const res = await apiClient.get('/trabajadores', {
-        params: { search: workerSearch },
+        params: searchQuery ? { search: searchQuery } : undefined,
       });
       if (res.data.success) {
-        setWorkersList(res.data.data);
+        const fresh: Trabajador[] = Array.isArray(res.data.data) ? res.data.data : [];
+        setWorkersList(fresh);
+        if (!searchQuery) {
+          dataCache.set(CACHE_KEYS.TRABAJADORES, fresh, DEFAULT_TTLS.TRABAJADORES);
+        }
+        if (fresh.length > 0) {
+          setTrabajador((prev) => {
+            if (!prev) return fresh[0];
+            const exists = fresh.find((w) => w.id === prev.id);
+            return exists || fresh[0];
+          });
+        } else {
+          setTrabajador(null);
+          setBienesSession([]);
+        }
       }
     } catch {
-      // Manejo de error
+      // Manejo silencioso de error
     } finally {
       setLoadingWorkers(false);
     }
+  }, []);
+
+  // Cargar trabajador inicial y catálogo inicial con caché instantáneo (SWR)
+  useEffect(() => {
+    // 1. Mostrar de inmediato trabajadores desde caché
+    dataCache.get<Trabajador[]>(CACHE_KEYS.TRABAJADORES).then((cached) => {
+      if (cached?.data && cached.data.length > 0) {
+        const workers = cached.data;
+        setWorkersList(workers);
+        setTrabajador((prev) => prev || workers[0]);
+      }
+    });
+
+    // 2. Revalidar siempre en segundo plano con el servidor
+    loadTrabajadoresFresh();
+  }, [loadTrabajadoresFresh]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadTrabajadoresFresh();
+    }, [loadTrabajadoresFresh])
+  );
+
+  const openWorkerSelector = async () => {
+    setWorkerModalVisible(true);
+    // Disparar siempre petición fresca al servidor sin retornar antes por caché
+    loadTrabajadoresFresh(workerSearch);
   };
 
   const handleSelectWorker = async (w: Trabajador) => {
@@ -207,6 +218,13 @@ export default function VincularScreen() {
       });
 
       if (res.data.success) {
+        // Invalidar cachés afectados
+        await Promise.all([
+          dataCache.invalidate(CACHE_KEYS.DASHBOARD),
+          dataCache.invalidate(CACHE_KEYS.BIENES),
+          dataCache.invalidate(CACHE_KEYS.TRABAJADORES),
+        ]);
+
         Alert.alert(
           '¡Vinculación Exitosa!',
           `Se vincularon ${bienesSession.length} bienes al funcionario ${trabajador.nombre_completo}.`
