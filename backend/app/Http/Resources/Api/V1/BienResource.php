@@ -106,7 +106,7 @@ class BienResource extends JsonResource
                         'id' => $otro->id,
                         'codigo_qr' => $otro->codigo_qr,
                         'nombre' => $otro->nombre,
-                        'foto_url' => $otro->foto_url,
+                        'foto_url' => $this->formatFotoUrl($otro->foto_url),
                         'estado_inventario_actual' => $estadoOtro,
                     ];
                 })->values()->all();
@@ -133,7 +133,7 @@ class BienResource extends JsonResource
                     'name' => $this->usuarioBaja->name,
                 ] : null;
             }),
-            'foto_url' => $this->foto_url,
+            'foto_url' => $this->formatFotoUrl($this->foto_url),
             'observaciones' => $this->observaciones,
             'oficina' => $this->whenLoaded('oficina', function () {
                 return $this->oficina ? [
@@ -163,5 +163,30 @@ class BienResource extends JsonResource
             'created_at' => $this->created_at?->toIso8601String(),
             'updated_at' => $this->updated_at?->toIso8601String(),
         ];
+    }
+
+    /**
+     * Devuelve una URL absoluta consistente para la foto del bien.
+     */
+    protected function formatFotoUrl(?string $fotoUrl): ?string
+    {
+        if (! $fotoUrl) {
+            return null;
+        }
+
+        if (str_starts_with($fotoUrl, 'http://') || str_starts_with($fotoUrl, 'https://')) {
+            $path = parse_url($fotoUrl, PHP_URL_PATH);
+            if ($path && str_starts_with($path, '/storage/')) {
+                return url($path);
+            }
+            return $fotoUrl;
+        }
+
+        $cleanPath = ltrim($fotoUrl, '/');
+        if (! str_starts_with($cleanPath, 'storage/')) {
+            $cleanPath = 'storage/' . $cleanPath;
+        }
+
+        return asset($cleanPath);
     }
 }

@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { X, QrCode, PlusCircle } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { X, QrCode, PlusCircle, Camera, CheckCircle2 } from 'lucide-react';
 import apiClient from '../services/apiClient';
+import { compressImageFile } from '../utils/imageCompressor';
 import type { Oficina, Trabajador, EstadoConservacion, TipoGestionBien, ApiResponse, Bien } from '../types';
 
 interface NuevoBienModalProps {
@@ -22,6 +23,13 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({ isOpen, onClose,
   const [oficinaId, setOficinaId] = useState<number | ''>('');
   const [trabajadorId, setTrabajadorId] = useState<number | ''>('');
   const [observaciones, setObservaciones] = useState('');
+
+  // Fotografía
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [photoPreview, setPhotoPreview] = useState<string | null>(null);
+  const [photoStats, setPhotoStats] = useState<string | null>(null);
+  const [compressing, setCompressing] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [oficinas, setOficinas] = useState<Oficina[]>([]);
   const [trabajadores, setTrabajadores] = useState<Trabajador[]>([]);
@@ -53,6 +61,32 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({ isOpen, onClose,
 
   if (!isOpen) return null;
 
+  const handlePhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      setCompressing(true);
+      setErrorMsg(null);
+      const res = await compressImageFile(file);
+      setPhotoFile(res.file);
+      setPhotoPreview(res.previewUrl);
+      setPhotoStats(`Optimizada: ${res.sizeKB} KB (desde ${res.originalSizeKB} KB)`);
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Error al procesar la fotografía.');
+    } finally {
+      setCompressing(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleRemovePhoto = () => {
+    setPhotoFile(null);
+    setPhotoPreview(null);
+    setPhotoStats(null);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!codigoQr.trim() || !nombre.trim() || !marca.trim() || !modelo.trim() || !oficinaId) {
@@ -79,8 +113,29 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({ isOpen, onClose,
       });
 
       if (res.data.success && res.data.data) {
-        if (onCreated) onCreated(res.data.data);
+        let finalBien = res.data.data;
+
+        // Si se seleccionó foto, subirla
+        if (photoFile) {
+          try {
+            const formData = new FormData();
+            formData.append('foto', photoFile);
+            const fotoRes = await apiClient.post<ApiResponse<{ foto_url: string; bien: Bien }>>(
+              `/bienes/${finalBien.id}/foto`,
+              formData,
+              { headers: { 'Content-Type': 'multipart/form-data' } }
+            );
+            if (fotoRes.data.success && fotoRes.data.data?.bien) {
+              finalBien = fotoRes.data.data.bien;
+            }
+          } catch {
+            alert('El bien fue registrado con éxito, pero hubo un error al subir la foto. Puede subirla desde la ficha del bien.');
+          }
+        }
+
+        if (onCreated) onCreated(finalBien);
         onClose();
+
         // Reset
         setCodigoQr('');
         setCodigoPatrimonial('');
@@ -89,6 +144,7 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({ isOpen, onClose,
         setModelo('');
         setNumeroSerie('');
         setObservaciones('');
+        handleRemovePhoto();
       }
     } catch (err: any) {
       setErrorMsg(err.response?.data?.message || 'Error al registrar el bien.');
@@ -300,6 +356,79 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({ isOpen, onClose,
                 ))}
               </select>
             </div>
+          </div>
+
+          {/* Fotografía del Bien (Opcional) */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">
+              Fotografía del Bien (Opcional)
+            </label>
+            <input
+              type="file"
+              ref={fileInputRef}
+              accept="image/*"
+              onChange={handlePhotoSelect}
+              className="hidden"
+            />
+            {photoPreview ? (
+              <div className="flex items-center gap-3 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+                <img
+                  src={photoPreview}
+                  alt="Vista previa"
+                  className="w-16 h-16 rounded-lg object-cover border border-slate-200 shrink-0"
+                />
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-bold text-slate-800 truncate">
+                    {photoFile?.name || 'Foto seleccionada'}
+                  </p>
+                  {photoStats && (
+                    <p className="text-[11px] text-emerald-600 font-medium flex items-center gap-1 mt-0.5">
+                      <CheckCircle2 size={12} />
+                      <span>{photoStats}</span>
+                    </p>
+                  )}
+                  <div className="flex items-center gap-2 mt-1.5">
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="text-[11px] font-semibold text-blue-600 hover:text-blue-800"
+                    >
+                      Cambiar foto
+                    </button>
+                    <span className="text-slate-300">·</span>
+                    <button
+                      type="button"
+                      onClick={handleRemovePhoto}
+                      className="text-[11px] font-semibold text-red-600 hover:text-red-800"
+                    >
+                      Quitar
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                className="flex items-center justify-between p-3 bg-slate-50 hover:bg-slate-100/80 border border-dashed border-slate-300 hover:border-slate-400 rounded-lg cursor-pointer transition-colors"
+              >
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 shadow-sm">
+                    <Camera size={16} />
+                  </div>
+                  <div>
+                    <p className="text-xs font-semibold text-slate-700">Subir fotografía del equipo</p>
+                    <p className="text-[10px] text-slate-400">JPG, PNG o WEBP · Se optimiza automáticamente a ~100 KB</p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={compressing}
+                  className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded shadow-sm"
+                >
+                  {compressing ? 'Optimizando...' : 'Seleccionar'}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Observaciones */}

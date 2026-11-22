@@ -272,6 +272,96 @@ class ApiV1Test extends TestCase
         $this->assertNotNull($bien->foto_url);
     }
 
+    public function test_subir_foto_grande_redimensiona_con_gd_y_devuelve_foto_url(): void
+    {
+        Storage::fake('public');
+        $user = User::where('dni', '10000001')->first();
+        $bien = Bien::first();
+
+        $file = UploadedFile::fake()->image('equipo.jpg', 2000, 1500);
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->postJson("/api/v1/bienes/{$bien->id}/foto", [
+                'foto' => $file,
+            ]);
+
+        $response->assertStatus(200)
+            ->assertJson([
+                'success' => true,
+            ])
+            ->assertJsonStructure([
+                'data' => [
+                    'foto_url',
+                    'bien',
+                ],
+            ]);
+
+        $bien->refresh();
+        $this->assertNotNull($bien->foto_url);
+
+        // Extraer ruta relativa guardada en el disco public
+        $path = substr($bien->foto_url, strpos($bien->foto_url, '/storage/') + strlen('/storage/'));
+        Storage::disk('public')->assertExists($path);
+
+        $bytes = Storage::disk('public')->get($path);
+        $img = imagecreatefromstring($bytes);
+        $this->assertNotFalse($img);
+        $this->assertLessThanOrEqual(1024, imagesx($img));
+        $this->assertLessThanOrEqual(1024, imagesy($img));
+        imagedestroy($img);
+    }
+
+    public function test_subir_segunda_foto_elimina_archivo_anterior_en_storage(): void
+    {
+        Storage::fake('public');
+        $user = User::where('dni', '10000001')->first();
+        $bien = Bien::first();
+
+        // 1. Primera foto
+        $file1 = UploadedFile::fake()->image('foto1.jpg', 800, 600);
+        $res1 = $this->actingAs($user, 'sanctum')
+            ->postJson("/api/v1/bienes/{$bien->id}/foto", ['foto' => $file1]);
+        $res1->assertStatus(200);
+
+        $bien->refresh();
+        $path1 = substr($bien->foto_url, strpos($bien->foto_url, '/storage/') + strlen('/storage/'));
+        Storage::disk('public')->assertExists($path1);
+
+        // 2. Segunda foto
+        $file2 = UploadedFile::fake()->image('foto2.jpg', 900, 700);
+        $res2 = $this->actingAs($user, 'sanctum')
+            ->postJson("/api/v1/bienes/{$bien->id}/foto", ['foto' => $file2]);
+        $res2->assertStatus(200);
+
+        $bien->refresh();
+        $path2 = substr($bien->foto_url, strpos($bien->foto_url, '/storage/') + strlen('/storage/'));
+
+        // El primer archivo debe haber sido eliminado del disco y el nuevo debe existir
+        Storage::disk('public')->assertMissing($path1);
+        Storage::disk('public')->assertExists($path2);
+    }
+
+    public function test_subir_foto_invalida_o_muy_pesada_responde_422(): void
+    {
+        Storage::fake('public');
+        $user = User::where('dni', '10000001')->first();
+        $bien = Bien::first();
+
+        // Archivo que excede 1.5 MB (1536 KB)
+        $heavyFile = UploadedFile::fake()->create('pesado.jpg', 2048, 'image/jpeg');
+        $res1 = $this->actingAs($user, 'sanctum')
+            ->postJson("/api/v1/bienes/{$bien->id}/foto", ['foto' => $heavyFile]);
+        $res1->assertStatus(422)
+            ->assertJsonValidationErrors(['foto']);
+
+        // Archivo con extensión no permitida (PDF)
+        $pdfFile = UploadedFile::fake()->create('documento.pdf', 100, 'application/pdf');
+        $res2 = $this->actingAs($user, 'sanctum')
+            ->postJson("/api/v1/bienes/{$bien->id}/foto", ['foto' => $pdfFile]);
+        $res2->assertStatus(422)
+            ->assertJsonValidationErrors(['foto']);
+    }
+
     public function test_bienes_endpoint_supports_pagination_and_responds_fast(): void
     {
         $user = User::where('dni', '10000001')->first();

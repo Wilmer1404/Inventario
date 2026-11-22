@@ -11,10 +11,24 @@ import {
   StyleSheet,
   Platform,
 } from 'react-native';
+import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { ArrowLeft, QrCode, PlusCircle, Building, User, ChevronDown } from 'lucide-react-native';
+import * as ImagePicker from 'expo-image-picker';
+import {
+  ArrowLeft,
+  QrCode,
+  PlusCircle,
+  Building,
+  User,
+  ChevronDown,
+  Camera,
+  Image as ImageIcon,
+  X,
+  Check,
+} from 'lucide-react-native';
 import apiClient from '../../src/services/apiClient';
+import { compressMobileImage, uploadBienFoto } from '../../src/utils/imageCompressor';
 import { Oficina, Trabajador, EstadoConservacion } from '../../src/types';
 import { MARCONA_COLORS } from '../../src/theme/styles';
 import { dataCache, CACHE_KEYS, DEFAULT_TTLS } from '../../src/store/dataCache';
@@ -31,6 +45,10 @@ export default function NuevoBienScreen() {
   const [modelo, setModelo] = useState('');
   const [numeroSerie, setNumeroSerie] = useState('');
   const [estadoConservacion] = useState<EstadoConservacion>('BUENO');
+
+  // Fotografía
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [compressingPhoto, setCompressingPhoto] = useState(false);
 
   // Relaciones
   const [oficinas, setOficinas] = useState<Oficina[]>([]);
@@ -95,6 +113,58 @@ export default function NuevoBienScreen() {
     loadRelacionesFresh();
   }, []);
 
+  const handleTakePhoto = async () => {
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Permiso requerido', 'Se requiere acceso a la cámara para capturar la fotografía del bien.');
+        return;
+      }
+
+      const result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const asset = result.assets[0];
+        setCompressingPhoto(true);
+        const compressed = await compressMobileImage(asset.uri, asset.width, asset.height);
+        setPhotoUri(compressed.uri);
+      }
+    } catch {
+      Alert.alert('Error', 'No se pudo capturar la fotografía.');
+    } finally {
+      setCompressingPhoto(false);
+    }
+  };
+
+  const handlePickImage = async () => {
+    try {
+      const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert('Permiso requerido', 'Se requiere acceso a la galería para seleccionar la fotografía.');
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 0.8,
+      });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const asset = result.assets[0];
+        setCompressingPhoto(true);
+        const compressed = await compressMobileImage(asset.uri, asset.width, asset.height);
+        setPhotoUri(compressed.uri);
+      }
+    } catch {
+      Alert.alert('Error', 'No se pudo seleccionar la fotografía.');
+    } finally {
+      setCompressingPhoto(false);
+    }
+  };
+
   const handleRegistrarBien = async () => {
     if (!codigoQr.trim() || !nombre.trim() || !marca.trim() || !modelo.trim() || !selectedOficina) {
       Alert.alert('Atención', 'Por favor complete el código QR, nombre, marca, modelo y oficina.');
@@ -119,6 +189,20 @@ export default function NuevoBienScreen() {
       });
 
       if (res.data.success) {
+        const nuevoBien = res.data.data;
+
+        // Subir fotografía si fue capturada
+        if (photoUri && nuevoBien?.id) {
+          try {
+            await uploadBienFoto(nuevoBien.id, photoUri);
+          } catch {
+            Alert.alert(
+              'Aviso sobre fotografía',
+              'El bien patrimonial se registró correctamente, pero hubo un error de red al subir la fotografía. Puede actualizarla más adelante desde la ficha técnica.'
+            );
+          }
+        }
+
         await Promise.all([
           dataCache.invalidate(CACHE_KEYS.DASHBOARD),
           dataCache.invalidate(CACHE_KEYS.BIENES),
@@ -291,6 +375,61 @@ export default function NuevoBienScreen() {
               </View>
               <ChevronDown size={16} color={MARCONA_COLORS.slate500} />
             </TouchableOpacity>
+          </View>
+
+          {/* Fotografía del Bien (Opcional) */}
+          <View style={styles.photoSection}>
+            <Text style={styles.label}>Fotografía del Bien (Opcional)</Text>
+            <Text style={styles.photoHelperText}>
+              Captura o adjunta una fotografía del equipo. Se optimizará a ~100 KB automáticamente.
+            </Text>
+
+            {compressingPhoto ? (
+              <View style={styles.photoCompressingBox}>
+                <ActivityIndicator size="small" color={MARCONA_COLORS.red} />
+                <Text style={styles.photoCompressingText}>Optimizando fotografía...</Text>
+              </View>
+            ) : photoUri ? (
+              <View style={styles.photoPreviewBox}>
+                <Image
+                  source={{ uri: photoUri }}
+                  style={styles.photoPreviewImage}
+                  contentFit="cover"
+                  transition={200}
+                />
+                <TouchableOpacity
+                  style={styles.photoRemoveBtn}
+                  onPress={() => setPhotoUri(null)}
+                  activeOpacity={0.8}
+                >
+                  <X size={16} color={MARCONA_COLORS.white} />
+                </TouchableOpacity>
+                <View style={styles.photoBadge}>
+                  <Check size={12} color={MARCONA_COLORS.white} />
+                  <Text style={styles.photoBadgeText}>Optimizada ~100 KB</Text>
+                </View>
+              </View>
+            ) : (
+              <View style={styles.photoButtonsRow}>
+                <TouchableOpacity
+                  style={styles.photoActionBtn}
+                  onPress={handleTakePhoto}
+                  activeOpacity={0.8}
+                >
+                  <Camera size={18} color={MARCONA_COLORS.slate700} />
+                  <Text style={styles.photoActionBtnText}>Tomar Foto</Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.photoActionBtn}
+                  onPress={handlePickImage}
+                  activeOpacity={0.8}
+                >
+                  <ImageIcon size={18} color={MARCONA_COLORS.slate700} />
+                  <Text style={styles.photoActionBtnText}>Galería</Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
 
           {/* Botón Registrar */}
@@ -564,5 +703,94 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: MARCONA_COLORS.slate500,
+  },
+  photoSection: {
+    marginTop: 4,
+    marginBottom: 16,
+    backgroundColor: MARCONA_COLORS.slate50,
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: MARCONA_COLORS.slate200,
+  },
+  photoHelperText: {
+    fontSize: 11,
+    color: MARCONA_COLORS.slate500,
+    marginBottom: 10,
+    lineHeight: 16,
+  },
+  photoButtonsRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  photoActionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: MARCONA_COLORS.white,
+    borderWidth: 1,
+    borderColor: MARCONA_COLORS.slate300,
+    borderRadius: 12,
+    paddingVertical: 12,
+    paddingHorizontal: 8,
+  },
+  photoActionBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: MARCONA_COLORS.slate700,
+    marginLeft: 6,
+  },
+  photoPreviewBox: {
+    position: 'relative',
+    borderRadius: 12,
+    overflow: 'hidden',
+    height: 180,
+    backgroundColor: MARCONA_COLORS.slate200,
+    borderWidth: 1,
+    borderColor: MARCONA_COLORS.slate300,
+  },
+  photoPreviewImage: {
+    width: '100%',
+    height: '100%',
+  },
+  photoRemoveBtn: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoBadge: {
+    position: 'absolute',
+    bottom: 8,
+    left: 8,
+    backgroundColor: 'rgba(20, 83, 45, 0.9)',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  photoBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: MARCONA_COLORS.white,
+    marginLeft: 4,
+  },
+  photoCompressingBox: {
+    paddingVertical: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  photoCompressingText: {
+    fontSize: 12,
+    color: MARCONA_COLORS.slate500,
+    marginTop: 6,
+    fontWeight: '600',
   },
 });

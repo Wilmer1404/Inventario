@@ -16,11 +16,14 @@ import {
   ArchiveX,
   AlertTriangle,
   CheckCircle2,
+  Camera,
+  ZoomIn,
 } from 'lucide-react';
 import apiClient from '../services/apiClient';
 import type { ApiResponse, Bien, Oficina, PaginationMeta, EstadoConservacion } from '../types';
 import TablePagination from '../components/TablePagination';
 import exportService from '../utils/exportService';
+import { compressImageFile } from '../utils/imageCompressor';
 
 export const BienesPage: React.FC = () => {
   const location = useLocation();
@@ -58,6 +61,16 @@ export const BienesPage: React.FC = () => {
   const [bajaLoading, setBajaLoading] = useState(false);
   const [bajaError, setBajaError] = useState<string | null>(null);
   const [bajaSuccessMsg, setBajaSuccessMsg] = useState<string | null>(null);
+
+  // Estados de fotografías
+  const [enlargedPhotoUrl, setEnlargedPhotoUrl] = useState<string | null>(null);
+  const [editPhotoFile, setEditPhotoFile] = useState<File | null>(null);
+  const [editPhotoPreview, setEditPhotoPreview] = useState<string | null>(null);
+  const [editPhotoStats, setEditPhotoStats] = useState<string | null>(null);
+  const [compressingEditPhoto, setCompressingEditPhoto] = useState(false);
+  const [uploadingDetailPhoto, setUploadingDetailPhoto] = useState(false);
+  const editFileInputRef = useRef<HTMLInputElement | null>(null);
+  const detailFileInputRef = useRef<HTMLInputElement | null>(null);
 
   // Debounce para búsqueda
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -163,6 +176,65 @@ export const BienesPage: React.FC = () => {
       setBajaError(err.response?.data?.message || 'Error al dar de baja el bien patrimonial.');
     } finally {
       setBajaLoading(false);
+    }
+  };
+
+  const handleOpenEditModal = (bien: Bien) => {
+    setEditModalBien(bien);
+    setEditPhotoFile(null);
+    setEditPhotoPreview(bien.foto_url || null);
+    setEditPhotoStats(null);
+  };
+
+  const handleEditPhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      setCompressingEditPhoto(true);
+      const res = await compressImageFile(file);
+      setEditPhotoFile(res.file);
+      setEditPhotoPreview(res.previewUrl);
+      setEditPhotoStats(`Optimizada: ${res.sizeKB} KB (desde ${res.originalSizeKB} KB)`);
+    } catch (err: any) {
+      alert(err.message || 'Error al procesar la fotografía.');
+    } finally {
+      setCompressingEditPhoto(false);
+      if (editFileInputRef.current) editFileInputRef.current.value = '';
+    }
+  };
+
+  const handleRemoveEditPhoto = () => {
+    setEditPhotoFile(null);
+    setEditPhotoPreview(null);
+    setEditPhotoStats(null);
+    if (editFileInputRef.current) editFileInputRef.current.value = '';
+  };
+
+  const handleDetailPhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !detailModalBien) return;
+
+    try {
+      setUploadingDetailPhoto(true);
+      const compressed = await compressImageFile(file);
+      const formData = new FormData();
+      formData.append('foto', compressed.file);
+      const res = await apiClient.post<ApiResponse<{ foto_url: string; bien: Bien }>>(
+        `/bienes/${detailModalBien.id}/foto`,
+        formData,
+        { headers: { 'Content-Type': 'multipart/form-data' } }
+      );
+      if (res.data.success) {
+        const updatedBien = res.data.data.bien;
+        setDetailModalBien(updatedBien);
+        fetchBienes();
+      }
+    } catch (err: any) {
+      alert(err.response?.data?.message || err.message || 'Error al subir la fotografía.');
+    } finally {
+      setUploadingDetailPhoto(false);
+      if (detailFileInputRef.current) detailFileInputRef.current.value = '';
     }
   };
 
@@ -522,7 +594,7 @@ export const BienesPage: React.FC = () => {
                         <div className="flex items-center gap-3">
                           <div className="w-10 h-10 rounded-lg bg-slate-100 border border-slate-200 overflow-hidden shrink-0 flex items-center justify-center">
                             {bien.foto_url ? (
-                              <img src={bien.foto_url} alt="" className="w-full h-full object-cover" />
+                              <img src={bien.foto_url} alt="" className="w-full h-full object-cover" loading="lazy" />
                             ) : (
                               renderCategoryIcon(bien.categoria)
                             )}
@@ -652,7 +724,7 @@ export const BienesPage: React.FC = () => {
 
                           {/* Editar */}
                           <button
-                            onClick={() => setEditModalBien(bien)}
+                            onClick={() => handleOpenEditModal(bien)}
                             title="Editar bien"
                             className="p-1 hover:text-emerald-700 hover:bg-emerald-50 rounded transition-colors"
                           >
@@ -712,6 +784,71 @@ export const BienesPage: React.FC = () => {
             </div>
 
             <div className="space-y-4 text-xs">
+              {/* Input oculto para subir/actualizar foto */}
+              <input
+                type="file"
+                ref={detailFileInputRef}
+                accept="image/*"
+                onChange={handleDetailPhotoSelect}
+                className="hidden"
+              />
+
+              {/* Fotografía del Bien */}
+              {detailModalBien.foto_url ? (
+                <div className="relative group rounded-xl overflow-hidden bg-slate-100 border border-slate-200 h-48 flex items-center justify-center">
+                  <img
+                    src={detailModalBien.foto_url}
+                    alt={detailModalBien.nombre}
+                    className="w-full h-full object-cover"
+                    loading="lazy"
+                  />
+                  <div className="absolute inset-0 bg-slate-900/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEnlargedPhotoUrl(detailModalBien.foto_url || null)}
+                      className="px-3 py-1.5 bg-white/95 hover:bg-white text-slate-800 rounded-lg text-xs font-bold shadow flex items-center gap-1.5 transition-colors"
+                    >
+                      <ZoomIn size={14} />
+                      <span>Ampliar Foto</span>
+                    </button>
+                    {detailModalBien.estado_registro !== 'BAJA' && (
+                      <button
+                        type="button"
+                        onClick={() => detailFileInputRef.current?.click()}
+                        disabled={uploadingDetailPhoto}
+                        className="px-3 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow flex items-center gap-1.5 transition-colors"
+                      >
+                        <Camera size={14} />
+                        <span>{uploadingDetailPhoto ? 'Subiendo...' : 'Cambiar Foto'}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="p-3.5 rounded-xl border border-dashed border-slate-200 bg-slate-50 flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-400 shadow-sm">
+                      <Camera size={18} />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold text-slate-700">Sin fotografía registrada</p>
+                      <p className="text-[10px] text-slate-400">Sube una fotografía optimizada para la ficha técnica</p>
+                    </div>
+                  </div>
+                  {detailModalBien.estado_registro !== 'BAJA' && (
+                    <button
+                      type="button"
+                      onClick={() => detailFileInputRef.current?.click()}
+                      disabled={uploadingDetailPhoto}
+                      className="px-3 py-1.5 bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 rounded-lg text-xs font-bold shadow-sm flex items-center gap-1.5 transition-colors"
+                    >
+                      <Camera size={14} />
+                      <span>{uploadingDetailPhoto ? 'Optimizando...' : 'Subir Foto'}</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
               {detailModalBien.estado_registro === 'BAJA' && (
                 <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-900 space-y-1">
                   <div className="flex items-center gap-1.5 font-bold text-red-800 text-xs">
@@ -832,7 +969,20 @@ export const BienesPage: React.FC = () => {
                     observaciones: editModalBien.observaciones,
                   });
                   if (res.data.success) {
+                    if (editPhotoFile) {
+                      try {
+                        const formData = new FormData();
+                        formData.append('foto', editPhotoFile);
+                        await apiClient.post(`/bienes/${editModalBien.id}/foto`, formData, {
+                          headers: { 'Content-Type': 'multipart/form-data' },
+                        });
+                      } catch {
+                        alert('El bien se actualizó, pero hubo un error al subir la fotografía.');
+                      }
+                    }
                     setEditModalBien(null);
+                    setEditPhotoFile(null);
+                    setEditPhotoPreview(null);
                     fetchBienes();
                   }
                 } catch {
@@ -922,6 +1072,84 @@ export const BienesPage: React.FC = () => {
                 </div>
               </div>
 
+              {/* Fotografía del Bien */}
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">
+                  Fotografía del Bien (Opcional)
+                </label>
+                <input
+                  type="file"
+                  ref={editFileInputRef}
+                  accept="image/*"
+                  onChange={handleEditPhotoSelect}
+                  className="hidden"
+                />
+                {editPhotoPreview ? (
+                  <div className="flex items-center gap-3 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+                    <img
+                      src={editPhotoPreview}
+                      alt="Vista previa"
+                      className="w-16 h-16 rounded-lg object-cover border border-slate-200 shrink-0"
+                      loading="lazy"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-bold text-slate-800 truncate">
+                        {editPhotoFile ? editPhotoFile.name : 'Fotografía actual del bien'}
+                      </p>
+                      {editPhotoStats && (
+                        <p className="text-[11px] text-emerald-600 font-medium flex items-center gap-1 mt-0.5">
+                          <CheckCircle2 size={12} />
+                          <span>{editPhotoStats}</span>
+                        </p>
+                      )}
+                      <div className="flex items-center gap-2 mt-1.5">
+                        <button
+                          type="button"
+                          onClick={() => editFileInputRef.current?.click()}
+                          className="text-[11px] font-semibold text-blue-600 hover:text-blue-800"
+                        >
+                          {editPhotoFile ? 'Cambiar foto' : 'Subir nueva foto'}
+                        </button>
+                        {editPhotoFile && (
+                          <>
+                            <span className="text-slate-300">·</span>
+                            <button
+                              type="button"
+                              onClick={handleRemoveEditPhoto}
+                              className="text-[11px] font-semibold text-red-600 hover:text-red-800"
+                            >
+                              Cancelar cambio
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div
+                    onClick={() => editFileInputRef.current?.click()}
+                    className="flex items-center justify-between p-3 bg-slate-50 hover:bg-slate-100/80 border border-dashed border-slate-300 hover:border-slate-400 rounded-lg cursor-pointer transition-colors"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 shadow-sm">
+                        <Camera size={16} />
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-slate-700">Subir fotografía del equipo</p>
+                        <p className="text-[10px] text-slate-400">JPG, PNG o WEBP · Se optimiza automáticamente a ~100 KB</p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={compressingEditPhoto}
+                      className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded shadow-sm"
+                    >
+                      {compressingEditPhoto ? 'Optimizando...' : 'Seleccionar'}
+                    </button>
+                  </div>
+                )}
+              </div>
+
               <div>
                 <label className="block text-slate-600 font-semibold mb-1">Observaciones</label>
                 <textarea
@@ -950,6 +1178,28 @@ export const BienesPage: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Fotografía Ampliada */}
+      {enlargedPhotoUrl && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+          onClick={() => setEnlargedPhotoUrl(null)}
+        >
+          <div className="relative max-w-3xl max-h-[90vh]" onClick={(e) => e.stopPropagation()}>
+            <button
+              onClick={() => setEnlargedPhotoUrl(null)}
+              className="absolute -top-10 right-0 p-1.5 text-white/80 hover:text-white bg-white/10 hover:bg-white/20 rounded-full transition-colors"
+            >
+              <X size={20} />
+            </button>
+            <img
+              src={enlargedPhotoUrl}
+              alt="Fotografía del bien"
+              className="max-w-full max-h-[85vh] rounded-xl object-contain shadow-2xl border border-white/10"
+            />
           </div>
         </div>
       )}

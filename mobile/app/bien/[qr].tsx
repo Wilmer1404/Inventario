@@ -8,10 +8,12 @@ import {
   Alert,
   StyleSheet,
   Platform,
+  Modal,
 } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter, useFocusEffect } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
 import {
   ArrowLeft,
   QrCode,
@@ -19,8 +21,11 @@ import {
   Clock,
   Laptop,
   Ban,
+  Camera,
+  X,
 } from 'lucide-react-native';
 import apiClient from '../../src/services/apiClient';
+import { compressMobileImage, uploadBienFoto } from '../../src/utils/imageCompressor';
 import { BienThumbnail } from '../../src/components/BienThumbnail';
 import { Bien, BienVinculadoResumen, CampanaInventario } from '../../src/types';
 import { MARCONA_COLORS } from '../../src/theme/styles';
@@ -34,6 +39,8 @@ export default function FichaBienScreen() {
   const [campana, setCampana] = useState<CampanaInventario | null>(null);
   const [loading, setLoading] = useState(true);
   const [verifying, setVerifying] = useState(false);
+  const [enlargedPhoto, setEnlargedPhoto] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
   const fetchBienData = useCallback(async () => {
     if (!qr) return;
@@ -106,6 +113,66 @@ export default function FichaBienScreen() {
     } finally {
       setVerifying(false);
     }
+  };
+
+  const handleCapturePhoto = async (fromCamera: boolean) => {
+    if (!bien) return;
+
+    try {
+      if (fromCamera) {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert('Permiso requerido', 'Se requiere acceso a la cámara para tomar la fotografía.');
+          return;
+        }
+      } else {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) {
+          Alert.alert('Permiso requerido', 'Se requiere acceso a la galería para seleccionar la fotografía.');
+          return;
+        }
+      }
+
+      const result = fromCamera
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+
+      if (!result.canceled && result.assets && result.assets.length > 0) {
+        const asset = result.assets[0];
+        setUploadingPhoto(true);
+
+        const compressed = await compressMobileImage(asset.uri, asset.width, asset.height);
+        const uploadRes = await uploadBienFoto(bien.id, compressed.uri);
+
+        if (uploadRes.data.success) {
+          const nuevaFotoUrl = uploadRes.data.data?.foto_url || compressed.uri;
+          setBien((prev) => (prev ? { ...prev, foto_url: nuevaFotoUrl } : null));
+
+          await Promise.all([
+            dataCache.invalidate(CACHE_KEYS.BIENES),
+            dataCache.invalidate(CACHE_KEYS.DASHBOARD),
+          ]);
+
+          Alert.alert('¡Foto Actualizada!', 'La fotografía del bien patrimonial fue optimizada y guardada exitosamente.');
+        }
+      }
+    } catch (err: any) {
+      Alert.alert('Error', err.response?.data?.message || 'Error al procesar y subir la fotografía.');
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handlePromptPhotoSource = () => {
+    Alert.alert(
+      'Fotografía del Bien',
+      'Selecciona el origen para capturar o actualizar la foto del activo:',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        { text: 'Galería', onPress: () => handleCapturePhoto(false) },
+        { text: 'Tomar Foto', onPress: () => handleCapturePhoto(true) },
+      ]
+    );
   };
 
   if (loading) {
@@ -195,7 +262,15 @@ export default function FichaBienScreen() {
         {/* Tarjeta de Foto Superior Grande */}
         <View style={styles.photoCard}>
           {/* Contenedor Imagen con altura fija 200px */}
-          <View style={styles.photoBox}>
+          <TouchableOpacity
+            style={styles.photoBox}
+            activeOpacity={bien.foto_url ? 0.9 : 1}
+            onPress={() => {
+              if (bien.foto_url) {
+                setEnlargedPhoto(true);
+              }
+            }}
+          >
             {bien.foto_url ? (
               <Image
                 source={{ uri: bien.foto_url }}
@@ -250,12 +325,34 @@ export default function FichaBienScreen() {
                 </Text>
               </View>
             )}
-          </View>
+          </TouchableOpacity>
 
-          {/* Chip Azul con Código QR (selfStart) */}
-          <View style={styles.qrChip}>
-            <QrCode size={13} color={MARCONA_COLORS.blue} />
-            <Text style={styles.qrChipText}>QR: {bien.codigo_qr}</Text>
+          {/* Fila de Acciones: Chip QR y Botón Tomar / Cambiar Foto */}
+          <View style={styles.photoCardActionsRow}>
+            <View style={styles.qrChip}>
+              <QrCode size={13} color={MARCONA_COLORS.blue} />
+              <Text style={styles.qrChipText}>QR: {bien.codigo_qr}</Text>
+            </View>
+
+            {bien.estado_registro !== 'BAJA' && (
+              <TouchableOpacity
+                style={styles.changePhotoBtn}
+                onPress={handlePromptPhotoSource}
+                disabled={uploadingPhoto}
+                activeOpacity={0.8}
+              >
+                {uploadingPhoto ? (
+                  <ActivityIndicator size="small" color={MARCONA_COLORS.slate700} />
+                ) : (
+                  <>
+                    <Camera size={14} color={MARCONA_COLORS.slate700} />
+                    <Text style={styles.changePhotoBtnText}>
+                      {bien.foto_url ? 'Cambiar Foto' : 'Tomar Foto'}
+                    </Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
           </View>
 
           {/* Título Grande */}
@@ -414,6 +511,39 @@ export default function FichaBienScreen() {
           </View>
         )}
       </ScrollView>
+
+      {/* Modal a Pantalla Completa para Ver Foto Ampliada */}
+      <Modal
+        visible={enlargedPhoto}
+        transparent={false}
+        animationType="fade"
+        onRequestClose={() => setEnlargedPhoto(false)}
+      >
+        <SafeAreaView style={styles.enlargedModalContainer} edges={['top', 'bottom']}>
+          <View style={styles.enlargedHeader}>
+            <Text style={styles.enlargedTitle} numberOfLines={1}>
+              {bien.nombre}
+            </Text>
+            <TouchableOpacity
+              style={styles.enlargedCloseBtn}
+              onPress={() => setEnlargedPhoto(false)}
+              activeOpacity={0.7}
+            >
+              <X size={20} color={MARCONA_COLORS.white} />
+            </TouchableOpacity>
+          </View>
+          <View style={styles.enlargedBody}>
+            {bien.foto_url && (
+              <Image
+                source={{ uri: bien.foto_url }}
+                style={styles.enlargedImage}
+                contentFit="contain"
+                transition={200}
+              />
+            )}
+          </View>
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -640,6 +770,28 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     marginLeft: 4,
   },
+  photoCardActionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  changePhotoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: MARCONA_COLORS.slate100,
+    borderWidth: 1,
+    borderColor: MARCONA_COLORS.slate300,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 8,
+    gap: 6,
+  },
+  changePhotoBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: MARCONA_COLORS.slate700,
+  },
   qrChip: {
     alignSelf: 'flex-start',
     backgroundColor: MARCONA_COLORS.blueLight,
@@ -650,7 +802,6 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 8,
   },
   qrChipText: {
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
@@ -811,5 +962,43 @@ const styles = StyleSheet.create({
   linkedBadgeText: {
     fontSize: 10,
     fontWeight: '700',
+  },
+  enlargedModalContainer: {
+    flex: 1,
+    backgroundColor: '#0F172A',
+  },
+  enlargedHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#1E293B',
+  },
+  enlargedTitle: {
+    color: MARCONA_COLORS.white,
+    fontSize: 15,
+    fontWeight: '700',
+    flex: 1,
+    marginRight: 12,
+  },
+  enlargedCloseBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#334155',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  enlargedBody: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 8,
+  },
+  enlargedImage: {
+    width: '100%',
+    height: '100%',
   },
 });

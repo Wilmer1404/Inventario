@@ -270,20 +270,110 @@ class BienController extends Controller
     public function subirFoto(Request $request, Bien $bien): JsonResponse
     {
         $request->validate([
-            'foto' => ['required', 'file', 'image', 'mimes:jpeg,png,jpg,webp', 'max:4096'],
+            'foto' => ['required', 'image', 'mimes:jpg,jpeg,png,webp', 'max:1536'],
         ]);
 
         $file = $request->file('foto');
-        $fileName = 'bien_' . $bien->id . '_' . time() . '.' . $file->getClientOriginalExtension();
 
-        // Almacenar en storage/app/public/bienes
-        $path = $file->storeAs('bienes', $fileName, 'public');
+        // Extraer ruta de foto anterior para limpieza
+        $fotoAnterior = $bien->foto_url;
+        $rutaAnterior = null;
+        if ($fotoAnterior) {
+            if (str_contains($fotoAnterior, '/storage/')) {
+                $rutaAnterior = substr($fotoAnterior, strpos($fotoAnterior, '/storage/') + strlen('/storage/'));
+            } elseif (! str_starts_with($fotoAnterior, 'http') && ! str_starts_with($fotoAnterior, '/')) {
+                $rutaAnterior = $fotoAnterior;
+            }
+        }
 
-        // Generar URL pública
-        $fotoUrl = Storage::disk('public')->url($path);
+        $timestamp = (int) (microtime(true) * 1000);
+        $fileName = 'bien_' . $bien->id . '_' . $timestamp . '.jpg';
+        $rutaRelativa = 'bienes/' . $fileName;
+
+        if (function_exists('imagecreatefromstring')) {
+            $bytes = file_get_contents($file->getRealPath());
+            $srcImage = @imagecreatefromstring($bytes);
+
+            if ($srcImage !== false) {
+                // Corrección de orientación EXIF si es JPEG
+                if (function_exists('exif_read_data')) {
+                    try {
+                        $exif = @exif_read_data($file->getRealPath());
+                        if (! empty($exif['Orientation'])) {
+                            switch ($exif['Orientation']) {
+                                case 3:
+                                    $srcImage = imagerotate($srcImage, 180, 0);
+                                    break;
+                                case 6:
+                                    $srcImage = imagerotate($srcImage, -90, 0);
+                                    break;
+                                case 8:
+                                    $srcImage = imagerotate($srcImage, 90, 0);
+                                    break;
+                            }
+                        }
+                    } catch (\Throwable $e) {
+                        // Continuar si no se puede leer EXIF
+                    }
+                }
+
+                $width = imagesx($srcImage);
+                $height = imagesy($srcImage);
+                $fileSize = $file->getSize();
+
+                // Redimensionar proporcionalmente si supera 1024px o 250 KB
+                $maxDimension = 1024;
+                $needsResize = ($width > $maxDimension || $height > $maxDimension || $fileSize > 256000);
+
+                if ($needsResize) {
+                    if ($width >= $height && $width > $maxDimension) {
+                        $newWidth = $maxDimension;
+                        $newHeight = (int) round(($height / $width) * $maxDimension);
+                    } elseif ($height > $width && $height > $maxDimension) {
+                        $newHeight = $maxDimension;
+                        $newWidth = (int) round(($width / $height) * $maxDimension);
+                    } else {
+                        $newWidth = $width;
+                        $newHeight = $height;
+                    }
+
+                    $dstImage = imagecreatetruecolor($newWidth, $newHeight);
+
+                    // Fondo blanco antes de copiar (evita fondos negros en transparencias)
+                    $white = imagecolorallocate($dstImage, 255, 255, 255);
+                    imagefill($dstImage, 0, 0, $white);
+
+                    imagecopyresampled($dstImage, $srcImage, 0, 0, 0, 0, $newWidth, $newHeight, $width, $height);
+                    imagedestroy($srcImage);
+                    $finalImage = $dstImage;
+                } else {
+                    $finalImage = $srcImage;
+                }
+
+                // Codificar como JPEG con calidad 65%
+                ob_start();
+                imagejpeg($finalImage, null, 65);
+                $compressedBytes = ob_get_clean();
+                imagedestroy($finalImage);
+
+                Storage::disk('public')->put($rutaRelativa, $compressedBytes);
+            } else {
+                $file->storeAs('bienes', $fileName, 'public');
+            }
+        } else {
+            $file->storeAs('bienes', $fileName, 'public');
+        }
+
+        // Generar URL pública absoluta
+        $fotoUrl = url(Storage::disk('public')->url($rutaRelativa));
 
         $bien->foto_url = $fotoUrl;
         $bien->save();
+
+        // Limpieza de foto anterior en disco (cero archivos basura)
+        if ($rutaAnterior && $rutaAnterior !== $rutaRelativa && Storage::disk('public')->exists($rutaAnterior)) {
+            Storage::disk('public')->delete($rutaAnterior);
+        }
 
         $this->hydrateBienDetalle($bien);
 
