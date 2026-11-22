@@ -19,13 +19,25 @@ class Trabajador extends Model
         'cargo',
         'oficina_id',
         'activo',
+        'motivo_baja',
+        'fecha_baja',
+        'usuario_baja_id',
     ];
 
     protected function casts(): array
     {
         return [
             'activo' => 'boolean',
+            'fecha_baja' => 'datetime',
         ];
+    }
+
+    /**
+     * Usuario que registró la baja o cese del trabajador.
+     */
+    public function usuarioBaja(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'usuario_baja_id');
     }
 
     /**
@@ -44,3 +56,4 @@ class Trabajador extends Model
         return $this->hasMany(Bien::class, 'trabajador_id');
     }
 }
+

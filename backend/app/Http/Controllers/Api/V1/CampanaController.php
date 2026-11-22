@@ -19,11 +19,56 @@ class CampanaController extends Controller
 
     /**
      * Listado de campañas de inventario con métricas de cierre/avance.
+     * Soporta paginación opt-in con ?per_page=.
      */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
         $totalBienesActual = Bien::count();
-        $campanas = CampanaInventario::orderBy('anio', 'desc')->orderBy('id', 'desc')->get();
+        $query = CampanaInventario::orderBy('anio', 'desc')->orderBy('id', 'desc');
+
+        if ($request->filled('per_page')) {
+            $perPage = max(1, min(100, (int) $request->input('per_page')));
+            $paginated = $query->paginate($perPage);
+
+            $campanaIds = collect($paginated->items())->pluck('id');
+            $verifsPerCampana = VerificacionInventario::whereNotIn('estado_verificado', ['FALTANTE', 'NO_LOCALIZADO'])
+                ->whereIn('campana_id', $campanaIds)
+                ->selectRaw('campana_id, count(distinct bien_id) as inventariados')
+                ->groupBy('campana_id')
+                ->pluck('inventariados', 'campana_id');
+
+            $items = collect($paginated->items())->map(function ($c) use ($totalBienesActual, $verifsPerCampana) {
+                $inv = (int) ($verifsPerCampana[$c->id] ?? 0);
+                $pct = $totalBienesActual > 0 ? (int) round(($inv / $totalBienesActual) * 100) : 0;
+
+                return [
+                    'id' => $c->id,
+                    'nombre' => $c->nombre,
+                    'anio' => $c->anio,
+                    'fecha_inicio' => $c->fecha_inicio?->format('Y-m-d') ?? $c->fecha_inicio,
+                    'fecha_fin' => $c->fecha_fin?->format('Y-m-d') ?? $c->fecha_fin,
+                    'estado' => $c->estado,
+                    'total_bienes' => $totalBienesActual,
+                    'inventariados' => $inv,
+                    'porcentaje_avance' => $pct,
+                    'created_at' => $c->created_at?->toIso8601String(),
+                ];
+            })->all();
+
+            return $this->successResponse([
+                'items' => $items,
+                'meta' => [
+                    'current_page' => $paginated->currentPage(),
+                    'last_page' => $paginated->lastPage(),
+                    'per_page' => $paginated->perPage(),
+                    'total' => $paginated->total(),
+                    'from' => $paginated->firstItem() ?? 0,
+                    'to' => $paginated->lastItem() ?? 0,
+                ],
+            ], 'Listado de campañas obtenido.');
+        }
+
+        $campanas = $query->get();
 
         $verifsPerCampana = VerificacionInventario::whereNotIn('estado_verificado', ['FALTANTE', 'NO_LOCALIZADO'])
             ->selectRaw('campana_id, count(distinct bien_id) as inventariados')
@@ -53,6 +98,7 @@ class CampanaController extends Controller
 
     /**
      * Campaña de inventario activa con métricas de avance global, desglose por oficina y escaneos recientes.
+     * Excluye estrictamente bienes con estado_registro = 'BAJA'.
      */
     public function activa(): JsonResponse
     {
@@ -64,33 +110,41 @@ class CampanaController extends Controller
             return $this->successResponse(null, 'No hay campaña activa.');
         }
 
-        $totalBienes = Bien::count();
+        $totalBienes = Bien::where('estado_registro', 'ACTIVO')->count();
         $campanaId = $campana->id;
 
-        // Conteos agregados directamente en la base de datos (0 modelos en memoria)
-        $faltantesCount = VerificacionInventario::where('campana_id', $campanaId)
-            ->whereIn('estado_verificado', ['FALTANTE', 'NO_LOCALIZADO'])
+        // Conteos agregados directamente en la base de datos (excluyendo bienes dados de baja)
+        $faltantesCount = VerificacionInventario::join('bienes', 'verificaciones_inventario.bien_id', '=', 'bienes.id')
+            ->where('bienes.estado_registro', 'ACTIVO')
+            ->where('verificaciones_inventario.campana_id', $campanaId)
+            ->whereIn('verificaciones_inventario.estado_verificado', ['FALTANTE', 'NO_LOCALIZADO'])
             ->count();
 
-        $inventariadosCount = VerificacionInventario::where('campana_id', $campanaId)
-            ->whereNotIn('estado_verificado', ['FALTANTE', 'NO_LOCALIZADO'])
+        $inventariadosCount = VerificacionInventario::join('bienes', 'verificaciones_inventario.bien_id', '=', 'bienes.id')
+            ->where('bienes.estado_registro', 'ACTIVO')
+            ->where('verificaciones_inventario.campana_id', $campanaId)
+            ->whereNotIn('verificaciones_inventario.estado_verificado', ['FALTANTE', 'NO_LOCALIZADO'])
             ->count();
 
-        $verificadosCount = VerificacionInventario::where('campana_id', $campanaId)
-            ->distinct('bien_id')
-            ->count('bien_id');
+        $verificadosCount = VerificacionInventario::join('bienes', 'verificaciones_inventario.bien_id', '=', 'bienes.id')
+            ->where('bienes.estado_registro', 'ACTIVO')
+            ->where('verificaciones_inventario.campana_id', $campanaId)
+            ->distinct('verificaciones_inventario.bien_id')
+            ->count('verificaciones_inventario.bien_id');
 
         $pendientesCount = max(0, $totalBienes - $verificadosCount);
         $porcentajeAvance = $totalBienes > 0 ? (int) round(($inventariadosCount / $totalBienes) * 100) : 0;
 
-        // Avance de inventario desglosado por oficina (3 consultas SQL agregadas, 0 N+1)
+        // Avance de inventario desglosado por oficina (excluyendo bajas)
         $oficinas = Oficina::where('activo', true)->orderBy('nombre')->get(['id', 'nombre', 'sigla']);
 
-        $bienesPerOficina = Bien::selectRaw('oficina_id, count(*) as total')
+        $bienesPerOficina = Bien::where('estado_registro', 'ACTIVO')
+            ->selectRaw('oficina_id, count(*) as total')
             ->groupBy('oficina_id')
             ->pluck('total', 'oficina_id');
 
         $inventariadosPerOficina = VerificacionInventario::join('bienes', 'verificaciones_inventario.bien_id', '=', 'bienes.id')
+            ->where('bienes.estado_registro', 'ACTIVO')
             ->where('verificaciones_inventario.campana_id', $campanaId)
             ->whereNotIn('verificaciones_inventario.estado_verificado', ['FALTANTE', 'NO_LOCALIZADO'])
             ->selectRaw('bienes.oficina_id, count(distinct verificaciones_inventario.bien_id) as inventariados')
@@ -115,7 +169,7 @@ class CampanaController extends Controller
         // Últimos 5 bienes verificados con eager loading específico de columnas
         $escaneosRecientes = VerificacionInventario::where('campana_id', $campanaId)
             ->with([
-                'bien:id,codigo_qr,nombre,categoria,foto_url,oficina_id',
+                'bien:id,codigo_qr,nombre,categoria,foto_url,oficina_id,estado_registro',
                 'bien.oficina:id,nombre,sigla',
             ])
             ->latest('fecha_verificacion')
@@ -200,7 +254,7 @@ class CampanaController extends Controller
     }
 
     /**
-     * Resumen y estadísticas de verificaciones de una campaña.
+     * Resumen y estadísticas de verificaciones de una campaña (excluyendo bienes en BAJA).
      */
     public function verificaciones(int $campana_id): JsonResponse
     {
@@ -210,7 +264,10 @@ class CampanaController extends Controller
             return $this->errorResponse('Campaña no encontrada.', 404);
         }
 
-        $totalVerificados = VerificacionInventario::where('campana_id', $campana_id)->count();
+        $totalVerificados = VerificacionInventario::join('bienes', 'verificaciones_inventario.bien_id', '=', 'bienes.id')
+            ->where('bienes.estado_registro', 'ACTIVO')
+            ->where('verificaciones_inventario.campana_id', $campana_id)
+            ->count();
 
         return $this->successResponse([
             'campana' => $campana,
@@ -229,6 +286,11 @@ class CampanaController extends Controller
             'estado_verificado' => ['required', 'string'],
             'observacion' => ['nullable', 'string'],
         ]);
+
+        $bien = Bien::findOrFail($request->input('bien_id'));
+        if ($bien->estado_registro === 'BAJA') {
+            return $this->errorResponse('No se puede inventariar un bien que ha sido dado de baja.', 422);
+        }
 
         $verificacion = VerificacionInventario::updateOrCreate(
             [

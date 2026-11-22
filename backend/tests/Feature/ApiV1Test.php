@@ -627,6 +627,230 @@ class ApiV1Test extends TestCase
                 ],
             ]);
     }
+
+    public function test_crear_oficina_con_autogeneracion_de_sigla_y_codigo(): void
+    {
+        $user = User::where('dni', '10000001')->first();
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/v1/oficinas', [
+                'nombre' => 'Oficina de Agua',
+            ]);
+
+        $response->assertStatus(201)
+            ->assertJson([
+                'success' => true,
+                'data' => [
+                    'nombre' => 'Oficina de Agua',
+                    'sigla' => 'AGU',
+                    'codigo' => 'OF-AGU-01',
+                ],
+            ]);
+
+        $this->assertDatabaseHas('oficinas', [
+            'nombre' => 'Oficina de Agua',
+            'sigla' => 'AGU',
+            'codigo' => 'OF-AGU-01',
+        ]);
+    }
+
+    public function test_security_headers_are_present_on_api_routes(): void
+    {
+        $response = $this->getJson('/api/v1/health');
+
+        $response->assertStatus(200);
+        $response->assertHeader('X-Content-Type-Options', 'nosniff');
+        $response->assertHeader('X-Frame-Options', 'DENY');
+        $response->assertHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    }
+
+    public function test_oficinas_and_trabajadores_support_opt_in_pagination_with_meta(): void
+    {
+        $user = User::where('dni', '10000001')->first();
+
+        // 1. Oficinas con paginación
+        $resOficinas = $this->actingAs($user, 'sanctum')
+            ->getJson('/api/v1/oficinas?per_page=10&page=1');
+
+        $resOficinas->assertStatus(200)
+            ->assertJson(['success' => true])
+            ->assertJsonStructure([
+                'data' => [
+                    'items',
+                    'meta' => ['current_page', 'last_page', 'per_page', 'total', 'from', 'to'],
+                ],
+            ]);
+        $this->assertLessThanOrEqual(10, count($resOficinas->json('data.items')));
+        $this->assertEquals(1, $resOficinas->json('data.meta.current_page'));
+
+        // 2. Trabajadores con paginación
+        $resTrabajadores = $this->actingAs($user, 'sanctum')
+            ->getJson('/api/v1/trabajadores?per_page=10&page=1');
+
+        $resTrabajadores->assertStatus(200)
+            ->assertJson(['success' => true])
+            ->assertJsonStructure([
+                'data' => [
+                    'items',
+                    'meta' => ['current_page', 'last_page', 'per_page', 'total', 'from', 'to'],
+                ],
+            ]);
+        $this->assertLessThanOrEqual(10, count($resTrabajadores->json('data.items')));
+        $this->assertEquals(1, $resTrabajadores->json('data.meta.current_page'));
+    }
+
+    public function test_dar_de_baja_bien_patrimonial_actualiza_estado_y_bloquea_operaciones(): void
+    {
+        $user = User::where('dni', '10000001')->first();
+        $bien = Bien::first();
+        $campana = CampanaInventario::where('estado', 'ACTIVA')->first();
+
+        // 1. Dar de baja el bien
+        $response = $this->actingAs($user, 'sanctum')
+            ->patchJson("/api/v1/bienes/{$bien->id}/baja", [
+                'motivo_baja' => 'Obsolescencia tecnológica y daño irreparable',
+            ]);
+
+        $response->assertStatus(200)
+            ->assertJson([
+                'success' => true,
+                'data' => [
+                    'id' => $bien->id,
+                    'estado_registro' => 'BAJA',
+                    'motivo_baja' => 'Obsolescencia tecnológica y daño irreparable',
+                ],
+            ]);
+
+        $bien->refresh();
+        $this->assertEquals('BAJA', $bien->estado_registro);
+        $this->assertNull($bien->trabajador_id);
+        $this->assertNotNull($bien->fecha_baja);
+        $this->assertEquals($user->id, $bien->usuario_baja_id);
+
+        // Verifica que se registró en historial_movimientos
+        $this->assertDatabaseHas('historial_movimientos', [
+            'bien_id' => $bien->id,
+            'tipo_accion' => 'BAJA_PATRIMONIAL',
+            'user_id' => $user->id,
+        ]);
+
+        // 2. Si ya está en BAJA, intentar darle de baja de nuevo responde 422
+        $resReBaja = $this->actingAs($user, 'sanctum')
+            ->patchJson("/api/v1/bienes/{$bien->id}/baja", [
+                'motivo_baja' => 'Intento repetido de dar de baja',
+            ]);
+        $resReBaja->assertStatus(422);
+
+        // 3. Bloquea verificación en campaña activa con 422
+        if ($campana) {
+            $resVerif = $this->actingAs($user, 'sanctum')
+                ->postJson('/api/v1/verificaciones', [
+                    'campana_id' => $campana->id,
+                    'bien_id' => $bien->id,
+                    'estado_verificado' => 'BUENO',
+                ]);
+            $resVerif->assertStatus(422)
+                ->assertJson([
+                    'success' => false,
+                    'message' => 'No se puede inventariar un bien que ha sido dado de baja.',
+                ]);
+        }
+
+        // 4. Bloquea vinculación en kit con 422
+        $trabajador = Trabajador::where('activo', true)->first();
+        $resKit = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/v1/kits/vincular', [
+                'trabajador_id' => $trabajador->id,
+                'bienes_ids' => [$bien->id],
+            ]);
+        $resKit->assertStatus(422);
+
+        // 5. Excluye el bien de GET /bienes por defecto
+        $resIndex = $this->actingAs($user, 'sanctum')
+            ->getJson('/api/v1/bienes');
+        $resIndex->assertStatus(200);
+        $ids = collect($resIndex->json('data.items'))->pluck('id')->toArray();
+        $this->assertNotContains($bien->id, $ids);
+
+        // 6. Pero showByQr lo devuelve incluso si está en BAJA
+        $resQr = $this->actingAs($user, 'sanctum')
+            ->getJson("/api/v1/bienes/qr/{$bien->codigo_qr}");
+        $resQr->assertStatus(200)
+            ->assertJson([
+                'success' => true,
+                'data' => [
+                    'id' => $bien->id,
+                    'estado_registro' => 'BAJA',
+                ],
+            ]);
+    }
+
+    public function test_candado_patrimonial_en_baja_de_trabajador(): void
+    {
+        $user = User::where('dni', '10000001')->first();
+        $trabajador = Trabajador::where('activo', true)->first();
+
+        // Aseguramos que el trabajador tenga al menos 1 bien ACTIVO asignado
+        $bien = Bien::where('estado_registro', 'ACTIVO')->first();
+        $bien->trabajador_id = $trabajador->id;
+        $bien->save();
+
+        // 1. Intentar dar de baja con bien activo debe ser BLOQUEADO con 422 (Candado Patrimonial)
+        $resBloqueo = $this->actingAs($user, 'sanctum')
+            ->patchJson("/api/v1/trabajadores/{$trabajador->id}/baja", [
+                'motivo_baja' => 'Renuncia voluntaria del cargo',
+            ]);
+
+        $resBloqueo->assertStatus(422)
+            ->assertJson([
+                'success' => false,
+            ])
+            ->assertJsonStructure([
+                'data' => ['bienes_activos_count'],
+            ]);
+        $this->assertGreaterThan(0, $resBloqueo->json('data.bienes_activos_count'));
+        $this->assertStringContainsString('No se puede dar de baja al trabajador', $resBloqueo->json('message'));
+
+        // 2. Damos de baja (o desvinculamos) los bienes activos asignados al trabajador
+        Bien::where('trabajador_id', $trabajador->id)->update([
+            'estado_registro' => 'BAJA',
+            'trabajador_id' => null,
+            'fecha_baja' => now(),
+            'usuario_baja_id' => $user->id,
+        ]);
+
+        // 3. Ahora que tiene 0 bienes activos, la baja del trabajador debe responder 200
+        $resBaja = $this->actingAs($user, 'sanctum')
+            ->patchJson("/api/v1/trabajadores/{$trabajador->id}/baja", [
+                'motivo_baja' => 'Renuncia voluntaria del cargo',
+            ]);
+
+        $resBaja->assertStatus(200)
+            ->assertJson([
+                'success' => true,
+                'data' => [
+                    'id' => $trabajador->id,
+                    'activo' => false,
+                    'motivo_baja' => 'Renuncia voluntaria del cargo',
+                ],
+            ]);
+
+        $trabajador->refresh();
+        $this->assertFalse($trabajador->activo);
+        $this->assertNotNull($trabajador->fecha_baja);
+        $this->assertEquals($user->id, $trabajador->usuario_baja_id);
+
+        // 4. Intentar vincularle un kit a un trabajador cesado responde 422
+        $bienActivo = Bien::where('estado_registro', 'ACTIVO')->first();
+        if ($bienActivo) {
+            $resKit = $this->actingAs($user, 'sanctum')
+                ->postJson('/api/v1/kits/vincular', [
+                    'trabajador_id' => $trabajador->id,
+                    'bienes_ids' => [$bienActivo->id],
+                ]);
+            $resKit->assertStatus(422);
+        }
+    }
 }
 
 

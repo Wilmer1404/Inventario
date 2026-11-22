@@ -25,6 +25,16 @@ class KitController extends Controller
         $bienesIds = (array) $request->input('bienes_ids');
         $motivo = $request->input('motivo');
 
+        $trabajador = Trabajador::find($trabajadorId);
+        if (! $trabajador || ! $trabajador->activo) {
+            return $this->errorResponse('No se puede vincular bienes a un trabajador cesado o inactivo.', 422);
+        }
+
+        $bienesBajaCount = Bien::whereIn('id', $bienesIds)->where('estado_registro', 'BAJA')->count();
+        if ($bienesBajaCount > 0) {
+            return $this->errorResponse('No se puede vincular un bien que ha sido dado de baja.', 422);
+        }
+
         $resultado = $kitService->vincularKit($trabajadorId, $bienesIds, $userId, $motivo);
 
         return $this->successResponse(
@@ -34,7 +44,7 @@ class KitController extends Controller
     }
 
     /**
-     * Consultar el kit patrimonial asignado a un trabajador específico.
+     * Consultar el kit patrimonial asignado a un trabajador específico (solo bienes activos).
      */
     public function getByTrabajador(int $trabajador_id): JsonResponse
     {
@@ -45,6 +55,7 @@ class KitController extends Controller
         }
 
         $bienes = Bien::where('trabajador_id', $trabajador_id)
+            ->where('estado_registro', 'ACTIVO')
             ->with('oficina')
             ->get();
 

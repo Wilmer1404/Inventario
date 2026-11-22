@@ -13,9 +13,13 @@ import {
   Monitor,
   Package,
   X,
+  ArchiveX,
+  AlertTriangle,
+  CheckCircle2,
 } from 'lucide-react';
 import apiClient from '../services/apiClient';
 import type { ApiResponse, Bien, Oficina, PaginationMeta, EstadoConservacion } from '../types';
+import TablePagination from '../components/TablePagination';
 import exportService from '../utils/exportService';
 
 export const BienesPage: React.FC = () => {
@@ -23,6 +27,7 @@ export const BienesPage: React.FC = () => {
   const navigate = useNavigate();
 
   // Filtros
+  const [selectedEstadoRegistro, setSelectedEstadoRegistro] = useState<'ACTIVO' | 'BAJA' | 'TODOS'>('ACTIVO');
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedOficina, setSelectedOficina] = useState<string>('TODOS');
@@ -37,7 +42,7 @@ export const BienesPage: React.FC = () => {
   const [pagination, setPagination] = useState<PaginationMeta>({
     current_page: 1,
     last_page: 1,
-    per_page: 25,
+    per_page: 10,
     total: 0,
   });
   const [loading, setLoading] = useState(true);
@@ -48,6 +53,11 @@ export const BienesPage: React.FC = () => {
   // Modales
   const [detailModalBien, setDetailModalBien] = useState<Bien | null>(null);
   const [editModalBien, setEditModalBien] = useState<Bien | null>(null);
+  const [bajaModalBien, setBajaModalBien] = useState<Bien | null>(null);
+  const [motivoBajaInput, setMotivoBajaInput] = useState('');
+  const [bajaLoading, setBajaLoading] = useState(false);
+  const [bajaError, setBajaError] = useState<string | null>(null);
+  const [bajaSuccessMsg, setBajaSuccessMsg] = useState<string | null>(null);
 
   // Debounce para búsqueda
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -87,14 +97,15 @@ export const BienesPage: React.FC = () => {
   // Cargar bienes
   useEffect(() => {
     fetchBienes();
-  }, [debouncedSearch, selectedOficina, selectedEstado, selectedConservacion, selectedCategoria, currentPage]);
+  }, [debouncedSearch, selectedEstadoRegistro, selectedOficina, selectedEstado, selectedConservacion, selectedCategoria, currentPage]);
 
   const fetchBienes = async () => {
     try {
       setLoading(true);
       const params: Record<string, any> = {
         page: currentPage,
-        per_page: 25,
+        per_page: 10,
+        estado_registro: selectedEstadoRegistro,
       };
 
       if (debouncedSearch.trim()) params.search = debouncedSearch.trim();
@@ -117,6 +128,41 @@ export const BienesPage: React.FC = () => {
       // Manejo silencioso
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleOpenBajaModal = (bien: Bien) => {
+    setBajaModalBien(bien);
+    setMotivoBajaInput('');
+    setBajaError(null);
+  };
+
+  const handleConfirmBaja = async () => {
+    if (!bajaModalBien) return;
+    if (motivoBajaInput.trim().length < 5) {
+      setBajaError('El motivo de retiro debe contener al menos 5 caracteres.');
+      return;
+    }
+
+    try {
+      setBajaLoading(true);
+      setBajaError(null);
+      const res = await apiClient.patch<ApiResponse<Bien>>(`/bienes/${bajaModalBien.id}/baja`, {
+        motivo_baja: motivoBajaInput.trim(),
+      });
+
+      if (res.data.success) {
+        setBajaSuccessMsg(`El bien ${bajaModalBien.codigo_qr} fue dado de baja exitosamente.`);
+        setBajaModalBien(null);
+        fetchBienes();
+        setTimeout(() => setBajaSuccessMsg(null), 4000);
+      } else {
+        setBajaError(res.data.message || 'Error al procesar la baja del bien.');
+      }
+    } catch (err: any) {
+      setBajaError(err.response?.data?.message || 'Error al dar de baja el bien patrimonial.');
+    } finally {
+      setBajaLoading(false);
     }
   };
 
@@ -349,6 +395,62 @@ export const BienesPage: React.FC = () => {
         </div>
       )}
 
+      {/* Tabs Selector de Estado de Registro (Activos | Dados de Baja | Todos) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="inline-flex p-1 bg-slate-200/80 rounded-xl border border-slate-300/70 shadow-inner w-fit">
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedEstadoRegistro('ACTIVO');
+              setCurrentPage(1);
+            }}
+            className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              selectedEstadoRegistro === 'ACTIVO'
+                ? 'bg-white text-slate-800 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Activos
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedEstadoRegistro('BAJA');
+              setCurrentPage(1);
+            }}
+            className={`flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              selectedEstadoRegistro === 'BAJA'
+                ? 'bg-red-600 text-white shadow-sm'
+                : 'text-slate-600 hover:text-red-700'
+            }`}
+          >
+            <ArchiveX size={13} />
+            <span>Dados de Baja</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedEstadoRegistro('TODOS');
+              setCurrentPage(1);
+            }}
+            className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              selectedEstadoRegistro === 'TODOS'
+                ? 'bg-white text-slate-800 shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Todos
+          </button>
+        </div>
+
+        {bajaSuccessMsg && (
+          <div className="flex items-center gap-2 px-3 py-1.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-xs font-semibold animate-fade-in">
+            <CheckCircle2 size={15} className="text-emerald-600" />
+            <span>{bajaSuccessMsg}</span>
+          </div>
+        )}
+      </div>
+
       {/* 3. Tabla de Bienes */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
         <div className="overflow-x-auto">
@@ -392,22 +494,27 @@ export const BienesPage: React.FC = () => {
                   const isChecked = selectedIds.includes(bien.id);
                   const isInventariado = bien.estado_inventario_actual === 'INVENTARIADO';
                   const isFaltante = bien.estado_inventario_actual === 'FALTANTE';
+                  const isBaja = bien.estado_registro === 'BAJA';
 
                   return (
                     <tr
                       key={bien.id}
                       className={`hover:bg-slate-50/80 transition-colors ${
-                        isChecked ? 'bg-red-50/30' : ''
+                        isBaja ? 'bg-red-50/20' : isChecked ? 'bg-red-50/30' : ''
                       }`}
                     >
                       {/* Checkbox */}
                       <td className="py-3 px-4 text-center">
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={() => handleToggleRow(bien.id)}
-                          className="w-4 h-4 rounded text-red-600 border-slate-300 accent-red-600 cursor-pointer"
-                        />
+                        {isBaja ? (
+                          <span className="text-slate-300 font-bold select-none text-xs">—</span>
+                        ) : (
+                          <input
+                            type="checkbox"
+                            checked={isChecked}
+                            onChange={() => handleToggleRow(bien.id)}
+                            className="w-4 h-4 rounded text-red-600 border-slate-300 accent-red-600 cursor-pointer"
+                          />
+                        )}
                       </td>
 
                       {/* Bien: Miniatura + Nombre + Marca / Categoría */}
@@ -421,19 +528,35 @@ export const BienesPage: React.FC = () => {
                             )}
                           </div>
                           <div className="min-w-0 max-w-xs">
-                            <p className="font-bold text-slate-800 truncate" title={bien.nombre}>
-                              {bien.nombre}
-                            </p>
+                            <div className="flex items-center gap-2">
+                              <p className="font-bold text-slate-800 truncate" title={bien.nombre}>
+                                {bien.nombre}
+                              </p>
+                              {isBaja && (
+                                <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-black bg-red-100 text-red-700 border border-red-300">
+                                  DE BAJA
+                                </span>
+                              )}
+                            </div>
                             <p className="text-[11px] text-slate-500 truncate">
                               {bien.marca} · {bien.categoria}
                             </p>
+                            {isBaja && (
+                              <p className="text-[10px] text-red-600 mt-0.5 truncate" title={bien.motivo_baja || ''}>
+                                <span className="font-semibold">Baja:</span> {bien.fecha_baja ? new Date(bien.fecha_baja).toLocaleDateString('es-PE') : 'S/F'} · {bien.motivo_baja || 'Sin motivo'}
+                              </p>
+                            )}
                           </div>
                         </div>
                       </td>
 
                       {/* Código QR Chip Azul */}
                       <td className="py-3 px-4">
-                        <span className="font-mono font-bold text-blue-700 bg-blue-50 border border-blue-200/60 px-2 py-0.5 rounded text-[11px]">
+                        <span className={`font-mono font-bold px-2 py-0.5 rounded text-[11px] ${
+                          isBaja
+                            ? 'text-red-700 bg-red-50 border border-red-200/60'
+                            : 'text-blue-700 bg-blue-50 border border-blue-200/60'
+                        }`}>
                           {bien.codigo_qr}
                         </span>
                       </td>
@@ -449,7 +572,11 @@ export const BienesPage: React.FC = () => {
                           {bien.oficina?.sigla || bien.oficina?.nombre || 'Sin oficina'}
                         </p>
                         <p className="text-[11px] text-slate-500 truncate max-w-xs">
-                          {bien.trabajador?.nombre_completo || 'Sin responsable asignado'}
+                          {isBaja ? (
+                            <span className="italic text-slate-400">Desvinculado (Baja)</span>
+                          ) : (
+                            bien.trabajador?.nombre_completo || 'Sin responsable asignado'
+                          )}
                         </p>
                       </td>
 
@@ -457,39 +584,47 @@ export const BienesPage: React.FC = () => {
                       <td className="py-3 px-4 text-center">
                         <span
                           className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                            bien.estado_conservacion === 'BUENO'
+                            isBaja
+                              ? 'bg-red-100 text-red-800 border border-red-300'
+                              : bien.estado_conservacion === 'BUENO'
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                               : bien.estado_conservacion === 'REGULAR'
                               ? 'bg-amber-50 text-amber-700 border border-amber-200'
                               : 'bg-red-50 text-red-700 border border-red-200'
                           }`}
                         >
-                          {bien.estado_conservacion}
+                          {isBaja ? 'BAJA' : bien.estado_conservacion}
                         </span>
                       </td>
 
                       {/* Estado de Inventario Badge */}
                       <td className="py-3 px-4 text-center">
-                        <span
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                            isInventariado
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : isFaltante
-                              ? 'bg-red-50 text-red-700 border border-red-200'
-                              : 'bg-amber-50 text-amber-700 border border-amber-200'
-                          }`}
-                        >
+                        {isBaja ? (
+                          <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                            EXCLUIDO
+                          </span>
+                        ) : (
                           <span
-                            className={`w-1.5 h-1.5 rounded-full ${
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
                               isInventariado
-                                ? 'bg-emerald-500'
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                 : isFaltante
-                                ? 'bg-red-500'
-                                : 'bg-amber-500'
+                                ? 'bg-red-50 text-red-700 border border-red-200'
+                                : 'bg-amber-50 text-amber-700 border border-amber-200'
                             }`}
-                          />
-                          <span>{bien.estado_inventario_actual || 'PENDIENTE'}</span>
-                        </span>
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                isInventariado
+                                  ? 'bg-emerald-500'
+                                  : isFaltante
+                                  ? 'bg-red-500'
+                                  : 'bg-amber-500'
+                              }`}
+                            />
+                            <span>{bien.estado_inventario_actual || 'PENDIENTE'}</span>
+                          </span>
+                        )}
                       </td>
 
                       {/* Acciones */}
@@ -504,14 +639,16 @@ export const BienesPage: React.FC = () => {
                             <Eye size={15} />
                           </button>
 
-                          {/* Imprimir Sticker QR */}
-                          <button
-                            onClick={() => handlePrintIndividualSticker(bien)}
-                            title="Imprimir sticker QR"
-                            className="p-1 hover:text-slate-800 hover:bg-slate-100 rounded transition-colors"
-                          >
-                            <Printer size={15} />
-                          </button>
+                          {/* Imprimir Sticker QR (oculto si está de baja) */}
+                          {!isBaja && (
+                            <button
+                              onClick={() => handlePrintIndividualSticker(bien)}
+                              title="Imprimir sticker QR"
+                              className="p-1 hover:text-slate-800 hover:bg-slate-100 rounded transition-colors"
+                            >
+                              <Printer size={15} />
+                            </button>
+                          )}
 
                           {/* Editar */}
                           <button
@@ -521,6 +658,17 @@ export const BienesPage: React.FC = () => {
                           >
                             <Edit2 size={15} />
                           </button>
+
+                          {/* Dar de Baja Patrimonial (oculto si ya está de baja) */}
+                          {!isBaja && (
+                            <button
+                              onClick={() => handleOpenBajaModal(bien)}
+                              title="Dar de baja patrimonial"
+                              className="p-1 hover:text-red-700 hover:bg-red-50 rounded transition-colors text-slate-400 hover:text-red-600"
+                            >
+                              <ArchiveX size={15} />
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -532,49 +680,16 @@ export const BienesPage: React.FC = () => {
         </div>
 
         {/* 4. Paginación Inferior */}
-        <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-6 py-3.5 border-t border-slate-200 bg-slate-50 text-xs text-slate-600">
-          <span>
-            Mostrando {bienes.length > 0 ? (currentPage - 1) * 25 + 1 : 0} -{' '}
-            {Math.min(currentPage * 25, pagination.total)} de {pagination.total} bienes
-          </span>
-
-          <div className="flex items-center gap-1.5">
-            <button
-              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-              disabled={currentPage <= 1}
-              className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-100 disabled:opacity-40 transition-colors"
-            >
-              Anterior
-            </button>
-
-            {/* Páginas */}
-            {Array.from({ length: Math.min(5, pagination.last_page) }, (_, i) => {
-              const p = i + 1;
-              const isActive = p === currentPage;
-              return (
-                <button
-                  key={p}
-                  onClick={() => setCurrentPage(p)}
-                  className={`w-7 h-7 rounded-lg text-xs font-bold transition-colors ${
-                    isActive
-                      ? 'bg-[#1E3A8A] text-white shadow-sm'
-                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
-                  }`}
-                >
-                  {p}
-                </button>
-              );
-            })}
-
-            <button
-              onClick={() => setCurrentPage((p) => Math.min(pagination.last_page, p + 1))}
-              disabled={currentPage >= pagination.last_page}
-              className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-100 disabled:opacity-40 transition-colors"
-            >
-              Siguiente
-            </button>
-          </div>
-        </div>
+        <TablePagination
+          currentPage={pagination.current_page}
+          lastPage={pagination.last_page}
+          total={pagination.total}
+          perPage={10}
+          from={pagination.from}
+          to={pagination.to}
+          onPageChange={(p) => setCurrentPage(p)}
+          itemLabel="bienes"
+        />
       </div>
 
       {/* Modal Ficha Detalle del Bien */}
@@ -597,6 +712,25 @@ export const BienesPage: React.FC = () => {
             </div>
 
             <div className="space-y-4 text-xs">
+              {detailModalBien.estado_registro === 'BAJA' && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-red-900 space-y-1">
+                  <div className="flex items-center gap-1.5 font-bold text-red-800 text-xs">
+                    <ArchiveX size={15} className="text-red-600" />
+                    <span>BIEN PATRIMONIAL DADO DE BAJA</span>
+                  </div>
+                  <p className="text-[11px] text-red-700">
+                    <strong>Fecha de retiro / baja:</strong>{' '}
+                    {detailModalBien.fecha_baja
+                      ? new Date(detailModalBien.fecha_baja).toLocaleString('es-PE')
+                      : 'Sin fecha registrada'}
+                  </p>
+                  <p className="text-[11px] text-red-700">
+                    <strong>Motivo de retiro:</strong>{' '}
+                    {detailModalBien.motivo_baja || 'No especificado'}
+                  </p>
+                </div>
+              )}
+
               <div>
                 <p className="text-[11px] text-slate-400 font-bold uppercase">Descripción</p>
                 <p className="text-sm font-bold text-slate-900 mt-0.5">{detailModalBien.nombre}</p>
@@ -816,6 +950,126 @@ export const BienesPage: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal de Baja Patrimonial */}
+      {bajaModalBien && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 overflow-y-auto">
+          <div className="w-full max-w-lg bg-white rounded-xl shadow-2xl border border-red-200 p-6 my-8 animate-scale-in">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 mb-4">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-red-100 text-red-700 flex items-center justify-center">
+                  <ArchiveX size={18} />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Baja Patrimonial Formal
+                  </h3>
+                  <p className="text-[11px] text-slate-500 font-mono">
+                    {bajaModalBien.codigo_qr} · {bajaModalBien.nombre}
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setBajaModalBien(null)}
+                disabled={bajaLoading}
+                className="p-1 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Aviso Patrimonial */}
+            <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-red-900 text-xs mb-4 flex items-start gap-2.5">
+              <AlertTriangle size={18} className="text-red-600 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-red-800">Aviso Institucional de Retiro</p>
+                <p className="text-[11px] text-red-700 mt-0.5 leading-relaxed">
+                  Al confirmar la baja, el bien será <strong>desvinculado automáticamente</strong> de su custodio o kit actual y <strong>excluido de futuras campañas de inventario físico y actas de cargo</strong>. Esta acción quedará auditada en la bitácora de movimientos.
+                </p>
+              </div>
+            </div>
+
+            {/* Chips de Motivos Frecuentes */}
+            <div className="mb-4">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1.5">
+                Motivos Frecuentes (selección rápida):
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'Obsolescencia tecnológica',
+                  'Daño irreparable',
+                  'Pérdida o sustracción',
+                  'Transferencia / Donación',
+                ].map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => setMotivoBajaInput(chip)}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors ${
+                      motivoBajaInput === chip
+                        ? 'bg-red-600 text-white border-red-600 shadow-sm'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {chip}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Textarea Obligatorio */}
+            <div className="mb-4">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
+                Motivo de retiro / baja <span className="text-red-600">*</span>
+              </label>
+              <textarea
+                rows={3}
+                required
+                value={motivoBajaInput}
+                onChange={(e) => setMotivoBajaInput(e.target.value)}
+                placeholder="Especifique el motivo detallado de retiro o baja (mínimo 5 caracteres)..."
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-600 transition-all"
+              />
+              <div className="flex justify-between text-[10px] text-slate-400 mt-1">
+                <span>Mínimo 5 caracteres</span>
+                <span>{motivoBajaInput.trim().length} / 500</span>
+              </div>
+            </div>
+
+            {bajaError && (
+              <div className="mb-4 p-2.5 bg-red-50 border border-red-200 text-red-700 rounded-lg text-xs font-medium">
+                {bajaError}
+              </div>
+            )}
+
+            <div className="pt-3 border-t border-slate-200 flex justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setBajaModalBien(null)}
+                disabled={bajaLoading}
+                className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmBaja}
+                disabled={bajaLoading || motivoBajaInput.trim().length < 5}
+                className="px-4 py-2 bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold shadow-sm transition-colors flex items-center gap-1.5"
+              >
+                {bajaLoading ? (
+                  <span>Procesando...</span>
+                ) : (
+                  <>
+                    <ArchiveX size={15} />
+                    <span>Confirmar Baja Patrimonial</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}

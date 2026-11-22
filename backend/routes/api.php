@@ -23,7 +23,7 @@ Route::prefix('v1')->group(function () {
 
     // Autenticación pública
     Route::prefix('auth')->group(function () {
-        Route::post('/login', [AuthController::class, 'login']);
+        Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
     });
 
     // Rutas protegidas mediante tokens Bearer Sanctum
@@ -43,10 +43,12 @@ Route::prefix('v1')->group(function () {
         Route::get('/trabajadores', [TrabajadorController::class, 'index']);
         Route::post('/trabajadores', [TrabajadorController::class, 'store']);
         Route::put('/trabajadores/{trabajador}', [TrabajadorController::class, 'update']);
+        Route::patch('/trabajadores/{trabajador}/baja', [TrabajadorController::class, 'baja']);
 
         // Bienes patrimoniales y escaneo QR
         Route::get('/bienes/qr/{codigo_qr}', [BienController::class, 'showByQr']);
         Route::post('/bienes/{bien}/foto', [BienController::class, 'subirFoto']);
+        Route::patch('/bienes/{bien}/baja', [BienController::class, 'baja']);
         Route::apiResource('bienes', BienController::class)->parameters(['bienes' => 'bien']);
 
         // Vinculación y gestión de Kits de trabajo

@@ -8,21 +8,137 @@ use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
+use Illuminate\Support\Str;
+
 class OficinaController extends Controller
 {
     use ApiResponse;
 
     /**
      * Listar oficinas municipales con conteo de bienes y trabajadores.
+     * Soporta paginación opt-in con ?per_page y búsqueda con ?search=.
      */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $oficinas = Oficina::withCount(['bienes', 'trabajadores'])
-            ->orderBy('nombre', 'asc')
-            ->get();
+        $query = Oficina::withCount([
+            'bienes' => fn ($q) => $q->where('estado_registro', 'ACTIVO'),
+            'trabajadores' => fn ($q) => $q->where('activo', true),
+        ])
+            ->orderBy('nombre', 'asc');
+
+        if ($request->filled('search')) {
+            $search = trim($request->input('search'));
+            $query->where(function ($q) use ($search) {
+                $q->where('codigo', 'like', "%{$search}%")
+                  ->orWhere('nombre', 'like', "%{$search}%")
+                  ->orWhere('sigla', 'like', "%{$search}%");
+            });
+        }
+
+        if ($request->filled('per_page')) {
+            $perPage = max(1, min(100, (int) $request->input('per_page')));
+            $paginated = $query->paginate($perPage);
+
+            $data = [
+                'items' => $paginated->items(),
+                'meta' => [
+                    'current_page' => $paginated->currentPage(),
+                    'last_page' => $paginated->lastPage(),
+                    'per_page' => $paginated->perPage(),
+                    'total' => $paginated->total(),
+                    'from' => $paginated->firstItem() ?? 0,
+                    'to' => $paginated->lastItem() ?? 0,
+                ],
+            ];
+
+            return $this->successResponse($data, 'Listado de oficinas recuperado.')
+                ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
+        }
+
+        $oficinas = $query->get();
 
         return $this->successResponse($oficinas, 'Listado de oficinas recuperado.')
             ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    }
+
+    /**
+     * Helper para generar la Sigla institucional a partir del nombre.
+     */
+    public static function generarSigla(string $nombre): string
+    {
+        $limpio = strtoupper(trim(Str::ascii($nombre)));
+        preg_match_all('/[A-Z0-9]+/', $limpio, $matches);
+        $todasPalabras = $matches[0] ?? [];
+
+        if (empty($todasPalabras)) {
+            return 'OF';
+        }
+
+        $conectores = [
+            'DE', 'DEL', 'LA', 'LAS', 'LOS', 'EL', 'Y', 'E', 'EN', 'PARA', 'POR', 'CON', 'A', 'AL'
+        ];
+
+        $prefijosGenericos = [
+            'GERENCIA', 'SUBGERENCIA', 'OFICINA', 'AREA', 'UNIDAD', 'DEPARTAMENTO',
+            'DIRECCION', 'DESPACHO', 'DIVISION', 'JEFATURA'
+        ];
+
+        // Eliminar conectores
+        $palabrasSinConectores = array_values(array_filter($todasPalabras, fn($w) => !in_array($w, $conectores)));
+        if (empty($palabrasSinConectores)) {
+            $palabrasSinConectores = $todasPalabras;
+        }
+
+        // Eliminar prefijos genéricos siempre que quede al menos 1 palabra útil
+        $palabrasUtiles = array_values(array_filter($palabrasSinConectores, fn($w) => !in_array($w, $prefijosGenericos)));
+        $palabrasFinales = !empty($palabrasUtiles) ? $palabrasUtiles : $palabrasSinConectores;
+
+        if (count($palabrasFinales) === 1) {
+            return substr($palabrasFinales[0], 0, 3);
+        }
+
+        $sigla = '';
+        foreach (array_slice($palabrasFinales, 0, 4) as $p) {
+            $sigla .= substr($p, 0, 1);
+        }
+
+        return $sigla;
+    }
+
+    /**
+     * Helper para calcular el siguiente código correlativo único.
+     */
+    public static function generarCodigoUnico(string $sigla, ?int $ignorarId = null): string
+    {
+        $sigla = strtoupper(trim($sigla));
+        $prefix = "OF-{$sigla}-";
+
+        $query = Oficina::where('codigo', 'like', $prefix . '%');
+        if ($ignorarId) {
+            $query->where('id', '!=', $ignorarId);
+        }
+        $existentes = $query->pluck('codigo')->toArray();
+
+        $usados = [];
+        foreach ($existentes as $cod) {
+            if (preg_match('/^OF-' . preg_quote($sigla, '/') . '-(\d+)$/i', $cod, $m)) {
+                $usados[] = (int) $m[1];
+            }
+        }
+
+        $correlativo = 1;
+        while (in_array($correlativo, $usados, true)) {
+            $correlativo++;
+        }
+
+        $codigo = sprintf('OF-%s-%02d', $sigla, $correlativo);
+
+        while (Oficina::where('codigo', $codigo)->when($ignorarId, fn($q) => $q->where('id', '!=', $ignorarId))->exists()) {
+            $correlativo++;
+            $codigo = sprintf('OF-%s-%02d', $sigla, $correlativo);
+        }
+
+        return $codigo;
     }
 
     /**
@@ -31,20 +147,27 @@ class OficinaController extends Controller
     public function store(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'codigo' => ['required', 'string', 'max:20', 'unique:oficinas,codigo'],
             'nombre' => ['required', 'string', 'max:255'],
-            'sigla' => ['required', 'string', 'max:20'],
+            'codigo' => ['nullable', 'string', 'max:20', 'unique:oficinas,codigo'],
+            'sigla' => ['nullable', 'string', 'max:20'],
             'activo' => ['nullable', 'boolean'],
         ]);
 
+        $nombre = trim($validated['nombre']);
+        $sigla = !empty($validated['sigla']) ? strtoupper(trim($validated['sigla'])) : self::generarSigla($nombre);
+        $codigo = !empty($validated['codigo']) ? strtoupper(trim($validated['codigo'])) : self::generarCodigoUnico($sigla);
+
         $oficina = Oficina::create([
-            'codigo' => trim($validated['codigo']),
-            'nombre' => trim($validated['nombre']),
-            'sigla' => strtoupper(trim($validated['sigla'])),
+            'codigo' => $codigo,
+            'nombre' => $nombre,
+            'sigla' => $sigla,
             'activo' => $validated['activo'] ?? true,
         ]);
 
-        $oficina->loadCount(['bienes', 'trabajadores']);
+        $oficina->loadCount([
+            'bienes' => fn ($q) => $q->where('estado_registro', 'ACTIVO'),
+            'trabajadores' => fn ($q) => $q->where('activo', true),
+        ]);
 
         return $this->successResponse($oficina, 'Oficina registrada exitosamente.', 201);
     }
@@ -68,7 +191,10 @@ class OficinaController extends Controller
             'activo' => $validated['activo'] ?? $oficina->activo,
         ]);
 
-        $oficina->loadCount(['bienes', 'trabajadores']);
+        $oficina->loadCount([
+            'bienes' => fn ($q) => $q->where('estado_registro', 'ACTIVO'),
+            'trabajadores' => fn ($q) => $q->where('activo', true),
+        ]);
 
         return $this->successResponse($oficina, 'Oficina actualizada exitosamente.');
     }

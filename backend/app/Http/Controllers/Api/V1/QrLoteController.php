@@ -156,6 +156,7 @@ class QrLoteController extends Controller
 
     /**
      * Listar el historial de lotes emitidos para reimpresión.
+     * Soporta paginación opt-in con ?per_page=.
      */
     public function lotes(Request $request): JsonResponse
     {
@@ -163,6 +164,43 @@ class QrLoteController extends Controller
 
         if ($request->filled('prefijo')) {
             $query->where('prefijo', $request->query('prefijo'));
+        }
+
+        if ($request->filled('per_page')) {
+            $perPage = max(1, min(100, (int) $request->input('per_page')));
+            $paginated = $query->paginate($perPage);
+
+            $items = collect($paginated->items())->map(function (LoteQr $l) {
+                $codigos = [];
+                for ($i = $l->numero_inicio; $i <= $l->numero_fin; $i++) {
+                    $codigos[] = $this->formatCodigo($l->prefijo, $i);
+                }
+
+                return [
+                    'id' => $l->id,
+                    'prefijo' => $l->prefijo,
+                    'numero_inicio' => $l->numero_inicio,
+                    'numero_fin' => $l->numero_fin,
+                    'rango' => sprintf('%s%04d → %s%04d', $l->prefijo, $l->numero_inicio, $l->prefijo, $l->numero_fin),
+                    'cantidad' => $l->cantidad,
+                    'formato' => $l->formato,
+                    'fecha' => $l->created_at?->format('Y-m-d H:i') ?? '',
+                    'usuario' => $l->user?->name ?? 'Sistema',
+                    'codigos' => $codigos,
+                ];
+            })->all();
+
+            return $this->successResponse([
+                'items' => $items,
+                'meta' => [
+                    'current_page' => $paginated->currentPage(),
+                    'last_page' => $paginated->lastPage(),
+                    'per_page' => $paginated->perPage(),
+                    'total' => $paginated->total(),
+                    'from' => $paginated->firstItem() ?? 0,
+                    'to' => $paginated->lastItem() ?? 0,
+                ],
+            ], 'Historial de lotes QR obtenido.');
         }
 
         $lotes = $query->limit(50)->get()->map(function (LoteQr $l) {

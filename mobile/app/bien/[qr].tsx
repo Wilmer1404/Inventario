@@ -18,6 +18,7 @@ import {
   CheckCircle2,
   Clock,
   Laptop,
+  Ban,
 } from 'lucide-react-native';
 import apiClient from '../../src/services/apiClient';
 import { BienThumbnail } from '../../src/components/BienThumbnail';
@@ -160,6 +161,37 @@ export default function FichaBienScreen() {
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
+        {/* Banner Rojo Destacado si el Bien está de Baja */}
+        {bien.estado_registro === 'BAJA' && (
+          <View style={styles.bajaBannerTop}>
+            <View style={styles.bajaBannerHeader}>
+              <Ban size={20} color="#DC2626" />
+              <Text style={styles.bajaBannerTitle}>BIEN DADO DE BAJA</Text>
+            </View>
+            <Text style={styles.bajaBannerSubtitle}>
+              Este bien patrimonial ha sido retirado formalmente del inventario activo.
+            </Text>
+            <View style={styles.bajaBannerInfoBox}>
+              <Text style={styles.bajaBannerText}>
+                <Text style={styles.bajaBannerBold}>Fecha de retiro: </Text>
+                {bien.fecha_baja
+                  ? new Date(bien.fecha_baja).toLocaleDateString('es-PE', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
+                  : 'S/F'}
+              </Text>
+              <Text style={styles.bajaBannerText}>
+                <Text style={styles.bajaBannerBold}>Motivo de baja: </Text>
+                {bien.motivo_baja || 'Sin motivo especificado'}
+              </Text>
+            </View>
+          </View>
+        )}
+
         {/* Tarjeta de Foto Superior Grande */}
         <View style={styles.photoCard}>
           {/* Contenedor Imagen con altura fija 200px */}
@@ -187,28 +219,37 @@ export default function FichaBienScreen() {
               </Text>
             </View>
 
-            <View
-              style={[
-                styles.badgeFloatingRight,
-                isInventariado ? styles.badgeGreen : styles.badgeAmber,
-              ]}
-            >
-              {isInventariado ? (
-                <CheckCircle2 size={12} color={MARCONA_COLORS.green} />
-              ) : (
-                <Clock size={12} color={MARCONA_COLORS.gold} />
-              )}
-              <Text
+            {bien.estado_registro === 'BAJA' ? (
+              <View style={[styles.badgeFloatingRight, styles.badgeBaja]}>
+                <Ban size={12} color="#DC2626" />
+                <Text style={[styles.badgeFloatingTextRight, { color: '#DC2626' }]}>
+                  Dado de Baja
+                </Text>
+              </View>
+            ) : (
+              <View
                 style={[
-                  styles.badgeFloatingTextRight,
-                  isInventariado
-                    ? { color: MARCONA_COLORS.green }
-                    : { color: MARCONA_COLORS.gold },
+                  styles.badgeFloatingRight,
+                  isInventariado ? styles.badgeGreen : styles.badgeAmber,
                 ]}
               >
-                {isInventariado ? 'Inventariado' : 'Pendiente de Inventario'}
-              </Text>
-            </View>
+                {isInventariado ? (
+                  <CheckCircle2 size={12} color={MARCONA_COLORS.green} />
+                ) : (
+                  <Clock size={12} color={MARCONA_COLORS.gold} />
+                )}
+                <Text
+                  style={[
+                    styles.badgeFloatingTextRight,
+                    isInventariado
+                      ? { color: MARCONA_COLORS.green }
+                      : { color: MARCONA_COLORS.gold },
+                  ]}
+                >
+                  {isInventariado ? 'Inventariado' : 'Pendiente de Inventario'}
+                </Text>
+              </View>
+            )}
           </View>
 
           {/* Chip Azul con Código QR (selfStart) */}
@@ -222,7 +263,14 @@ export default function FichaBienScreen() {
         </View>
 
         {/* Botón de Confirmar Inventario o Banner */}
-        {isInventariado ? (
+        {bien.estado_registro === 'BAJA' ? (
+          <View style={styles.bajaActionDisabled}>
+            <Ban size={18} color="#9CA3AF" />
+            <Text style={styles.bajaActionDisabledText}>
+              Bien retirado — Operación deshabilitada
+            </Text>
+          </View>
+        ) : isInventariado ? (
           <View style={styles.verifiedBanner}>
             <CheckCircle2 size={24} color={MARCONA_COLORS.green} />
             <View style={styles.verifiedTextContainer}>
@@ -511,6 +559,81 @@ const styles = StyleSheet.create({
   badgeAmber: {
     backgroundColor: 'rgba(254, 243, 199, 0.95)',
     borderColor: '#FDE68A',
+  },
+  badgeBaja: {
+    backgroundColor: '#FEE2E2',
+    borderColor: '#FCA5A5',
+  },
+  bajaBannerTop: {
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1.5,
+    borderColor: '#F87171',
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 14,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#DC2626',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.15,
+        shadowRadius: 4,
+      },
+      android: {
+        elevation: 2,
+      },
+    }),
+  },
+  bajaBannerHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  bajaBannerTitle: {
+    fontSize: 15,
+    fontWeight: '900',
+    color: '#991B1B',
+    marginLeft: 8,
+    letterSpacing: 0.5,
+  },
+  bajaBannerSubtitle: {
+    fontSize: 12,
+    color: '#B91C1C',
+    marginBottom: 10,
+    fontWeight: '500',
+  },
+  bajaBannerInfoBox: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    gap: 4,
+  },
+  bajaBannerText: {
+    fontSize: 12,
+    color: '#7F1D1D',
+    lineHeight: 18,
+  },
+  bajaBannerBold: {
+    fontWeight: '700',
+    color: '#991B1B',
+  },
+  bajaActionDisabled: {
+    backgroundColor: '#F3F4F6',
+    borderWidth: 1,
+    borderColor: '#E5E7EB',
+    height: 48,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  bajaActionDisabledText: {
+    color: '#9CA3AF',
+    fontSize: 13,
+    fontWeight: '700',
+    marginLeft: 8,
   },
   badgeFloatingTextRight: {
     fontSize: 11,

@@ -20,6 +20,7 @@ import {
   Keyboard,
   Camera,
   CheckCircle2,
+  Ban,
 } from 'lucide-react-native';
 import apiClient from '../../src/services/apiClient';
 import { CampanaInventario } from '../../src/types';
@@ -41,6 +42,7 @@ export default function EscanearScreen() {
   const [campana, setCampana] = useState<CampanaInventario | null>(null);
   const [processing, setProcessing] = useState(false);
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
+  const [bajaBanner, setBajaBanner] = useState<string | null>(null);
 
   const cooldownRef = useRef(false);
 
@@ -93,6 +95,14 @@ export default function EscanearScreen() {
           const bienRes = await apiClient.get(`/bienes/qr/${encodeURIComponent(code)}`);
           if (bienRes.data.success) {
             const bien = bienRes.data.data;
+
+            // Alerta si el bien ha sido dado de baja
+            if (bien.estado_registro === 'BAJA') {
+              setBajaBanner('Bien dado de baja — no inventariable');
+              setTimeout(() => setBajaBanner(null), 3000);
+              return;
+            }
+
             const campanaId = campana?.id || 1;
 
             await apiClient.post('/verificaciones', {
@@ -111,7 +121,10 @@ export default function EscanearScreen() {
             setTimeout(() => setSuccessBanner(null), 2500);
           }
         } catch (err: any) {
-          if (err.response?.status === 404) {
+          if (err.response?.status === 422) {
+            setBajaBanner(err.response?.data?.message || 'Bien dado de baja — no inventariable');
+            setTimeout(() => setBajaBanner(null), 3000);
+          } else if (err.response?.status === 404) {
             Alert.alert(
               'No Registrado',
               `El bien con código ${code} no existe en el catálogo. ¿Desea registrarlo?`,
@@ -268,6 +281,14 @@ export default function EscanearScreen() {
         <View style={styles.successBanner}>
           <CheckCircle2 size={18} color={MARCONA_COLORS.white} />
           <Text style={styles.successBannerText}>{successBanner}</Text>
+        </View>
+      )}
+
+      {/* Banner Flotante Rojo: Bien Dado de Baja */}
+      {bajaBanner && (
+        <View style={styles.bajaBanner}>
+          <Ban size={18} color={MARCONA_COLORS.white} />
+          <Text style={styles.bajaBannerText}>{bajaBanner}</Text>
         </View>
       )}
 
@@ -495,6 +516,37 @@ const styles = StyleSheet.create({
     }),
   },
   successBannerText: {
+    color: MARCONA_COLORS.white,
+    fontSize: 13,
+    fontWeight: '700',
+    marginLeft: 8,
+  },
+  bajaBanner: {
+    position: 'absolute',
+    top: 140,
+    left: 20,
+    right: 20,
+    zIndex: 30,
+    backgroundColor: '#DC2626',
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.35,
+        shadowRadius: 6,
+      },
+      android: {
+        elevation: 6,
+      },
+    }),
+  },
+  bajaBannerText: {
     color: MARCONA_COLORS.white,
     fontSize: 13,
     fontWeight: '700',

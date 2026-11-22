@@ -84,6 +84,7 @@ class BienResource extends JsonResource
                 $otrosBienes = $this->resource->otros_bienes_formateados;
             } elseif ($this->trabajador_id) {
                 $otros = Bien::where('trabajador_id', $this->trabajador_id)
+                    ->where('estado_registro', 'ACTIVO')
                     ->where('id', '!=', $this->id)
                     ->select('id', 'codigo_qr', 'nombre', 'foto_url')
                     ->with(['verificaciones' => function ($q) use ($campanaActiva) {
@@ -123,6 +124,15 @@ class BienResource extends JsonResource
             'modelo' => $this->modelo,
             'numero_serie' => $this->numero_serie,
             'estado_conservacion' => $this->estado_conservacion,
+            'estado_registro' => $this->estado_registro ?? 'ACTIVO',
+            'motivo_baja' => $this->motivo_baja,
+            'fecha_baja' => $this->fecha_baja?->toIso8601String(),
+            'usuario_baja' => $this->whenLoaded('usuarioBaja', function () {
+                return $this->usuarioBaja ? [
+                    'id' => $this->usuarioBaja->id,
+                    'name' => $this->usuarioBaja->name,
+                ] : null;
+            }),
             'foto_url' => $this->foto_url,
             'observaciones' => $this->observaciones,
             'oficina' => $this->whenLoaded('oficina', function () {

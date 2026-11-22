@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\StoreBienRequest;
 use App\Http\Resources\Api\V1\BienResource;
 use App\Models\Bien;
+use App\Models\HistorialMovimiento;
 use App\Models\VerificacionInventario;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class BienController extends Controller
@@ -25,7 +27,16 @@ class BienController extends Controller
         $query = Bien::with([
             'oficina:id,codigo,nombre,sigla',
             'trabajador:id,dni,nombre_completo,cargo,oficina_id',
+            'usuarioBaja:id,name',
         ]);
+
+        // Filtro por estado de registro (ACTIVO por defecto, o BAJA, o TODOS)
+        $estadoRegistro = strtoupper(trim((string) $request->input('estado_registro', 'ACTIVO')));
+        if ($estadoRegistro === 'ACTIVO') {
+            $query->where('estado_registro', 'ACTIVO');
+        } elseif ($estadoRegistro === 'BAJA') {
+            $query->where('estado_registro', 'BAJA');
+        }
 
         // Filtro por oficina
         if ($request->filled('oficina_id')) {
@@ -88,7 +99,7 @@ class BienController extends Controller
             }
         }
 
-        $perPage = (int) $request->input('per_page', 25);
+        $perPage = max(1, min(100, (int) $request->input('per_page', 10)));
         $bienes = $query->orderBy('id', 'desc')->paginate($perPage);
 
         // Optimización N+1: cargar en UNA sola consulta todas las verificaciones de la página actual
@@ -123,6 +134,8 @@ class BienController extends Controller
             'last_page' => $bienes->lastPage(),
             'per_page' => $bienes->perPage(),
             'total' => $bienes->total(),
+            'from' => $bienes->firstItem() ?? 0,
+            'to' => $bienes->lastItem() ?? 0,
         ];
 
         return $this->successResponse([
@@ -135,12 +148,14 @@ class BienController extends Controller
     /**
      * Localizar bien patrimonial mediante su código QR.
      * Carga completa de detalles y kit vinculado en <= 3-4 consultas totales.
+     * Devuelve el bien INCLUSO si está en BAJA con su trazabilidad.
      */
     public function showByQr(string $codigo_qr): JsonResponse
     {
         $bien = Bien::with([
             'oficina:id,codigo,nombre,sigla',
             'trabajador:id,dni,nombre_completo,cargo,oficina_id',
+            'usuarioBaja:id,name',
         ])
             ->where('codigo_qr', trim($codigo_qr))
             ->first();
@@ -152,6 +167,46 @@ class BienController extends Controller
         $this->hydrateBienDetalle($bien);
 
         return $this->successResponse(new BienResource($bien), 'Bien patrimonial localizado exitosamente.');
+    }
+
+    /**
+     * Registrar la baja formal de un bien patrimonial con motivo y trazabilidad.
+     */
+    public function baja(Request $request, Bien $bien): JsonResponse
+    {
+        $request->validate([
+            'motivo_baja' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+
+        if ($bien->estado_registro === 'BAJA') {
+            return $this->errorResponse('El bien patrimonial ya se encuentra en estado de baja.', 422);
+        }
+
+        DB::transaction(function () use ($request, $bien) {
+            $trabajadorAnteriorId = $bien->trabajador_id;
+            $motivo = trim($request->input('motivo_baja'));
+
+            $bien->estado_registro = 'BAJA';
+            $bien->motivo_baja = $motivo;
+            $bien->fecha_baja = now();
+            $bien->usuario_baja_id = $request->user()->id;
+            $bien->trabajador_id = null;
+            $bien->save();
+
+            HistorialMovimiento::create([
+                'bien_id' => $bien->id,
+                'trabajador_anterior_id' => $trabajadorAnteriorId,
+                'trabajador_nuevo_id' => null,
+                'user_id' => $request->user()->id,
+                'tipo_accion' => 'BAJA_PATRIMONIAL',
+                'detalle' => 'Baja patrimonial: ' . $motivo,
+            ]);
+        });
+
+        $bien->load(['oficina', 'usuarioBaja']);
+        $this->hydrateBienDetalle($bien);
+
+        return $this->successResponse(new BienResource($bien), 'Bien patrimonial dado de baja exitosamente.');
     }
 
     /**
@@ -244,10 +299,11 @@ class BienController extends Controller
      */
     protected function hydrateBienDetalle(Bien $bien): void
     {
-        if (! $bien->relationLoaded('oficina') || ! $bien->relationLoaded('trabajador')) {
+        if (! $bien->relationLoaded('oficina') || ! $bien->relationLoaded('trabajador') || ! $bien->relationLoaded('usuarioBaja')) {
             $bien->load([
                 'oficina:id,codigo,nombre,sigla',
                 'trabajador:id,dni,nombre_completo,cargo,oficina_id',
+                'usuarioBaja:id,name',
             ]);
         }
 
@@ -276,6 +332,7 @@ class BienController extends Controller
         $otrosBienesFormateados = [];
         if ($bien->trabajador_id) {
             $otros = Bien::where('trabajador_id', $bien->trabajador_id)
+                ->where('estado_registro', 'ACTIVO')
                 ->where('id', '!=', $bien->id)
                 ->select('id', 'codigo_qr', 'nombre', 'foto_url')
                 ->with(['verificaciones' => function ($q) use ($campanaActiva) {

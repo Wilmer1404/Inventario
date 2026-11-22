@@ -23,11 +23,46 @@ class Bien extends Model
         'modelo',
         'numero_serie',
         'estado_conservacion',
+        'estado_registro',
+        'motivo_baja',
+        'fecha_baja',
+        'usuario_baja_id',
         'oficina_id',
         'trabajador_id',
         'foto_url',
         'observaciones',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'fecha_baja' => 'datetime',
+        ];
+    }
+
+    /**
+     * Scope para filtrar únicamente bienes con registro activo.
+     */
+    public function scopeActivos($query)
+    {
+        return $query->where('estado_registro', 'ACTIVO');
+    }
+
+    /**
+     * Scope para filtrar únicamente bienes dados de baja.
+     */
+    public function scopeBajas($query)
+    {
+        return $query->where('estado_registro', 'BAJA');
+    }
+
+    /**
+     * Usuario que registró la baja patrimonial.
+     */
+    public function usuarioBaja(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'usuario_baja_id');
+    }
 
     /**
      * Oficina donde se encuentra asignado o ubicado el bien.
@@ -61,3 +96,4 @@ class Bien extends Model
         return $this->hasMany(HistorialMovimiento::class, 'bien_id');
     }
 }
+

@@ -11,7 +11,8 @@ import {
 import QRCode from 'qrcode';
 import exportService from '../utils/exportService';
 import apiClient from '../services/apiClient';
-import type { ApiResponse, Bien, LoteQrItem, SiguienteQrData } from '../types';
+import type { ApiResponse, Bien, LoteQrItem, SiguienteQrData, PaginationMeta } from '../types';
+import TablePagination from '../components/TablePagination';
 
 interface CodeItem {
   codigo: string;
@@ -31,8 +32,15 @@ export const GeneradorQrPage: React.FC = () => {
   const [quantity, setQuantity] = useState<number>(24);
   const [loadingCorrelativo, setLoadingCorrelativo] = useState(false);
 
-  // Parámetros Bienes Existentes
+  // Parámetros Bienes Existentes con Paginación
   const [catalogBienes, setCatalogBienes] = useState<Bien[]>([]);
+  const [catalogPage, setCatalogPage] = useState(1);
+  const [catalogPagination, setCatalogPagination] = useState<PaginationMeta>({
+    current_page: 1,
+    last_page: 1,
+    per_page: 10,
+    total: 0,
+  });
   const [selectedCatalogIds, setSelectedCatalogIds] = useState<number[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
 
@@ -44,8 +52,16 @@ export const GeneradorQrPage: React.FC = () => {
   const [includeTexto, setIncludeTexto] = useState(true);
   const [includeCodigo, setIncludeCodigo] = useState(true);
 
-  // Historial de lotes emitidos
+  // Historial de lotes emitidos con Paginación
   const [lotesHistorial, setLotesHistorial] = useState<LoteQrItem[]>([]);
+  const [pageLotes, setPageLotes] = useState(1);
+  const [paginationLotes, setPaginationLotes] = useState<PaginationMeta>({
+    current_page: 1,
+    last_page: 1,
+    per_page: 10,
+    total: 0,
+  });
+  const [loadingLotes, setLoadingLotes] = useState(false);
   const [reprintingId, setReprintingId] = useState<number | null>(null);
 
   // Vista previa
@@ -62,6 +78,33 @@ export const GeneradorQrPage: React.FC = () => {
     return () => clearTimeout(timer);
   }, [prefix]);
 
+  const fetchLotes = async (page = 1, prefijoConsultar?: string) => {
+    try {
+      setLoadingLotes(true);
+      const pref = prefijoConsultar !== undefined ? prefijoConsultar : prefix;
+      const res = await apiClient.get<ApiResponse<{ items: LoteQrItem[]; meta: PaginationMeta }>>('/qr/lotes', {
+        params: {
+          per_page: 10,
+          page,
+          prefijo: pref.trim() || 'MDM-2026-',
+        },
+      });
+      if (res.data.success && res.data.data) {
+        if (res.data.data.items) {
+          setLotesHistorial(res.data.data.items);
+          if (res.data.data.meta) {
+            setPaginationLotes(res.data.data.meta);
+          }
+        } else if (Array.isArray(res.data.data)) {
+          setLotesHistorial(res.data.data);
+        }
+      }
+    } catch {
+    } finally {
+      setLoadingLotes(false);
+    }
+  };
+
   const fetchSiguienteCorrelativo = async (prefijoConsultar: string) => {
     try {
       setLoadingCorrelativo(true);
@@ -72,10 +115,8 @@ export const GeneradorQrPage: React.FC = () => {
       if (res.data.success && res.data.data) {
         const nextNum = res.data.data.siguiente_numero;
         setInitialNumber(String(nextNum).padStart(4, '0'));
-        if (res.data.data.lotes_recientes) {
-          setLotesHistorial(res.data.data.lotes_recientes);
-        }
       }
+      fetchLotes(1, prefijoConsultar);
     } catch {
       // Manejo tolerante
     } finally {
@@ -88,23 +129,27 @@ export const GeneradorQrPage: React.FC = () => {
     if (location.state?.initialBienes && Array.isArray(location.state.initialBienes)) {
       setActiveTab('existentes');
       const codes = location.state.initialBienes.map((b: any) => b.codigo);
-      loadCatalog(codes);
+      loadCatalog(1, codes);
     }
   }, [location.state]);
 
-  const loadCatalog = async (preselectCodes?: string[]) => {
+  const loadCatalog = async (page = 1, preselectCodes?: string[]) => {
     try {
       setLoadingCatalog(true);
-      const res = await apiClient.get<ApiResponse<{ items: Bien[] }>>('/bienes', {
-        params: { per_page: 100 },
+      const res = await apiClient.get<ApiResponse<{ items: Bien[]; pagination?: PaginationMeta; meta?: PaginationMeta }>>('/bienes', {
+        params: { per_page: 10, page },
       });
       if (res.data.success && res.data.data?.items) {
         setCatalogBienes(res.data.data.items);
+        const meta = res.data.data.meta || res.data.data.pagination;
+        if (meta) {
+          setCatalogPagination(meta);
+        }
         if (preselectCodes && preselectCodes.length > 0) {
           const matchedIds = res.data.data.items
             .filter((b) => preselectCodes.includes(b.codigo_qr))
             .map((b) => b.id);
-          setSelectedCatalogIds(matchedIds);
+          setSelectedCatalogIds((prev) => Array.from(new Set([...prev, ...matchedIds])));
         }
       }
     } catch {
@@ -116,7 +161,7 @@ export const GeneradorQrPage: React.FC = () => {
 
   useEffect(() => {
     if (activeTab === 'existentes' && catalogBienes.length === 0) {
-      loadCatalog();
+      loadCatalog(1);
     }
   }, [activeTab]);
 
@@ -228,10 +273,8 @@ export const GeneradorQrPage: React.FC = () => {
           const nextNum = res.data.data.siguiente_numero;
           setInitialNumber(String(nextNum).padStart(4, '0'));
 
-          // 4. Agregar el lote creado al historial en pantalla
-          if (res.data.data.lote) {
-            setLotesHistorial((prev) => [res.data.data.lote, ...prev]);
-          }
+          // 4. Recargar el historial paginado de lotes
+          fetchLotes(1);
         } else {
           throw new Error('Respuesta inesperada al generar lote.');
         }
@@ -417,6 +460,19 @@ export const GeneradorQrPage: React.FC = () => {
                     ))
                   )}
                 </div>
+                <TablePagination
+                  currentPage={catalogPage}
+                  lastPage={catalogPagination.last_page}
+                  total={catalogPagination.total}
+                  perPage={10}
+                  from={catalogPagination.from}
+                  to={catalogPagination.to}
+                  onPageChange={(p) => {
+                    setCatalogPage(p);
+                    loadCatalog(p);
+                  }}
+                  itemLabel="bienes"
+                />
               </div>
             )}
 
@@ -571,11 +627,13 @@ export const GeneradorQrPage: React.FC = () => {
                 </h3>
               </div>
               <span className="text-[11px] text-slate-400 font-medium">
-                {lotesHistorial.length} lotes registrados
+                {paginationLotes.total} lotes registrados
               </span>
             </div>
 
-            {lotesHistorial.length === 0 ? (
+            {loadingLotes ? (
+              <p className="text-xs text-slate-400 py-3 text-center">Cargando lotes...</p>
+            ) : lotesHistorial.length === 0 ? (
               <p className="text-xs text-slate-400 py-3 text-center">
                 Aún no hay lotes de etiquetas registrados en el servidor.
               </p>
@@ -609,6 +667,22 @@ export const GeneradorQrPage: React.FC = () => {
                   </div>
                 ))}
               </div>
+            )}
+
+            {lotesHistorial.length > 0 && (
+              <TablePagination
+                currentPage={pageLotes}
+                lastPage={paginationLotes.last_page}
+                total={paginationLotes.total}
+                perPage={10}
+                from={paginationLotes.from}
+                to={paginationLotes.to}
+                onPageChange={(p) => {
+                  setPageLotes(p);
+                  fetchLotes(p);
+                }}
+                itemLabel="lotes"
+              />
             )}
           </div>
         </div>

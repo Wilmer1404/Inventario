@@ -10,12 +10,14 @@ import {
 } from 'lucide-react';
 import apiClient from '../services/apiClient';
 import type { ApiResponse, Bien, Trabajador } from '../types';
+import TablePagination from '../components/TablePagination';
 
 export const KitsPage: React.FC = () => {
   const [trabajadores, setTrabajadores] = useState<Trabajador[]>([]);
   const [selectedTrabajadorId, setSelectedTrabajadorId] = useState<number | ''>('');
   const [availableBienes, setAvailableBienes] = useState<Bien[]>([]);
   const [searchBien, setSearchBien] = useState('');
+  const [pageBienes, setPageBienes] = useState(1);
   const [sessionBienes, setSessionBienes] = useState<Bien[]>([]);
   const [motivo, setMotivo] = useState('Vinculación de kit patrimonial desde panel web');
 
@@ -173,46 +175,66 @@ export const KitsPage: React.FC = () => {
                 type="text"
                 placeholder="Buscar por código QR, nombre o marca..."
                 value={searchBien}
-                onChange={(e) => setSearchBien(e.target.value)}
+                onChange={(e) => {
+                  setSearchBien(e.target.value);
+                  setPageBienes(1);
+                }}
                 className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:bg-white focus:outline-none focus:ring-1 focus:ring-red-500"
               />
             </div>
 
             {/* Lista con Scroll de Bienes Disponibles */}
             <div className="max-h-64 overflow-y-auto border border-slate-200 rounded-lg divide-y divide-slate-100 bg-slate-50 text-xs">
-              {filteredBienes.slice(0, 25).map((b) => {
-                const isAlreadyInSession = sessionBienes.some((item) => item.id === b.id);
-                return (
-                  <div
-                    key={b.id}
-                    className="p-2.5 flex items-center justify-between gap-3 hover:bg-white transition-colors"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 mb-0.5">
-                        <span className="font-mono text-[10px] font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
-                          {b.codigo_qr}
-                        </span>
-                        <span className="text-[10px] text-slate-400 truncate">{b.categoria}</span>
-                      </div>
-                      <p className="font-semibold text-slate-800 truncate">{b.nombre}</p>
-                    </div>
-
-                    <button
-                      type="button"
-                      disabled={isAlreadyInSession}
-                      onClick={() => handleAddBienToSession(b)}
-                      className={`p-1.5 rounded-lg text-xs font-bold transition-all ${
-                        isAlreadyInSession
-                          ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                          : 'bg-red-50 text-[#B91C1C] hover:bg-red-700 hover:text-white'
-                      }`}
+              {filteredBienes.length === 0 ? (
+                <p className="p-4 text-center text-slate-400">No se encontraron bienes</p>
+              ) : (
+                filteredBienes.slice((pageBienes - 1) * 10, pageBienes * 10).map((b) => {
+                  const isAlreadyInSession = sessionBienes.some((item) => item.id === b.id);
+                  return (
+                    <div
+                      key={b.id}
+                      className="p-2.5 flex items-center justify-between gap-3 hover:bg-white transition-colors"
                     >
-                      <Plus size={14} />
-                    </button>
-                  </div>
-                );
-              })}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 mb-0.5">
+                          <span className="font-mono text-[10px] font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
+                            {b.codigo_qr}
+                          </span>
+                          <span className="text-[10px] text-slate-400 truncate">{b.categoria}</span>
+                        </div>
+                        <p className="font-semibold text-slate-800 truncate">{b.nombre}</p>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={isAlreadyInSession}
+                        onClick={() => handleAddBienToSession(b)}
+                        className={`p-1.5 rounded-lg text-xs font-bold transition-all ${
+                          isAlreadyInSession
+                            ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
+                            : 'bg-red-50 text-[#B91C1C] hover:bg-red-700 hover:text-white'
+                        }`}
+                      >
+                        <Plus size={14} />
+                      </button>
+                    </div>
+                  );
+                })
+              )}
             </div>
+
+            {filteredBienes.length > 0 && (
+              <TablePagination
+                currentPage={pageBienes}
+                lastPage={Math.max(1, Math.ceil(filteredBienes.length / 10))}
+                total={filteredBienes.length}
+                perPage={10}
+                from={filteredBienes.length === 0 ? 0 : (pageBienes - 1) * 10 + 1}
+                to={Math.min(pageBienes * 10, filteredBienes.length)}
+                onPageChange={(p) => setPageBienes(p)}
+                itemLabel="bienes"
+              />
+            )}
           </div>
         </div>
 

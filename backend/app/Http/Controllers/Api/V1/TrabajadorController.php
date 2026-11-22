@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Api\V1\BienResource;
 use App\Http\Resources\Api\V1\TrabajadorResource;
+use App\Models\Bien;
 use App\Models\Trabajador;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
@@ -20,7 +21,15 @@ class TrabajadorController extends Controller
     public function index(Request $request): JsonResponse
     {
         $campanaActiva = BienResource::getCampanaActiva();
-        $query = Trabajador::with('oficina')->where('activo', true);
+        $query = Trabajador::with(['oficina', 'usuarioBaja']);
+
+        // Filtro por estado del trabajador (ACTIVOS por defecto, o BAJAS, o TODOS)
+        $estado = strtoupper(trim((string) $request->input('estado', 'ACTIVOS')));
+        if ($estado === 'ACTIVOS') {
+            $query->where('activo', true);
+        } elseif ($estado === 'BAJAS') {
+            $query->where('activo', false);
+        }
 
         if ($request->filled('oficina_id')) {
             $query->where('oficina_id', $request->input('oficina_id'));
@@ -36,8 +45,11 @@ class TrabajadorController extends Controller
         }
 
         $query->withCount([
-            'bienes',
+            'bienes' => function ($q) {
+                $q->where('estado_registro', 'ACTIVO');
+            },
             'bienes as inventariados_count' => function ($q) use ($campanaActiva) {
+                $q->where('estado_registro', 'ACTIVO');
                 if ($campanaActiva) {
                     $q->whereHas('verificaciones', function ($sub) use ($campanaActiva) {
                         $sub->where('campana_id', $campanaActiva->id)
@@ -48,6 +60,23 @@ class TrabajadorController extends Controller
                 }
             },
         ]);
+
+        if ($request->filled('per_page')) {
+            $perPage = max(1, min(100, (int) $request->input('per_page')));
+            $paginated = $query->orderBy('nombre_completo', 'asc')->paginate($perPage);
+
+            return $this->successResponse([
+                'items' => TrabajadorResource::collection($paginated->items()),
+                'meta' => [
+                    'current_page' => $paginated->currentPage(),
+                    'last_page' => $paginated->lastPage(),
+                    'per_page' => $paginated->perPage(),
+                    'total' => $paginated->total(),
+                    'from' => $paginated->firstItem() ?? 0,
+                    'to' => $paginated->lastItem() ?? 0,
+                ],
+            ], 'Listado de trabajadores recuperado exitosamente.');
+        }
 
         $trabajadores = $query->orderBy('nombre_completo', 'asc')->get();
 
@@ -110,12 +139,57 @@ class TrabajadorController extends Controller
             'activo' => $validated['activo'] ?? $trabajador->activo,
         ]);
 
-        $trabajador->load('oficina');
-        $trabajador->loadCount('bienes');
+        $trabajador->load(['oficina', 'usuarioBaja']);
+        $trabajador->loadCount(['bienes' => fn($q) => $q->where('estado_registro', 'ACTIVO')]);
 
         return $this->successResponse(
             new TrabajadorResource($trabajador),
             'Trabajador actualizado exitosamente.'
+        );
+    }
+
+    /**
+     * Registrar la baja o cese formal de un trabajador con CANDADO PATRIMONIAL.
+     */
+    public function baja(Request $request, Trabajador $trabajador): JsonResponse
+    {
+        $request->validate([
+            'motivo_baja' => ['required', 'string', 'min:5', 'max:500'],
+        ]);
+
+        if (! $trabajador->activo) {
+            return $this->errorResponse('El trabajador ya se encuentra en estado de baja o cesado.', 422);
+        }
+
+        // CANDADO PATRIMONIAL OBLIGATORIO:
+        // Contar bienes patrimoniales activos a cargo del trabajador
+        $count = Bien::where('trabajador_id', $trabajador->id)
+            ->where('estado_registro', 'ACTIVO')
+            ->count();
+
+        if ($count > 0) {
+            return response()->json([
+                'success' => false,
+                'message' => "No se puede dar de baja al trabajador porque tiene {$count} bien(es) patrimonial(es) activo(s) a su cargo. Reasigne o dé de baja esos bienes primero.",
+                'data' => [
+                    'bienes_activos_count' => $count,
+                ],
+            ], 422);
+        }
+
+        $trabajador->update([
+            'activo' => false,
+            'motivo_baja' => trim($request->input('motivo_baja')),
+            'fecha_baja' => now(),
+            'usuario_baja_id' => $request->user()->id,
+        ]);
+
+        $trabajador->load(['oficina', 'usuarioBaja']);
+        $trabajador->loadCount(['bienes' => fn($q) => $q->where('estado_registro', 'ACTIVO')]);
+
+        return $this->successResponse(
+            new TrabajadorResource($trabajador),
+            'Trabajador dado de baja exitosamente.'
         );
     }
 }

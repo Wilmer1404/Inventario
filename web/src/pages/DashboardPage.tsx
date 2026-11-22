@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import apiClient from '../services/apiClient';
 import type { ApiResponse, DashboardData } from '../types';
+import TablePagination from '../components/TablePagination';
 import exportService from '../utils/exportService';
 
 export const DashboardPage: React.FC = () => {
@@ -20,6 +21,8 @@ export const DashboardPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [exportingGeneral, setExportingGeneral] = useState(false);
   const [exportingFaltantes, setExportingFaltantes] = useState(false);
+  const [pageAvance, setPageAvance] = useState(1);
+  const [pageEscaneos, setPageEscaneos] = useState(1);
 
   useEffect(() => {
     fetchDashboardData();
@@ -239,30 +242,49 @@ export const DashboardPage: React.FC = () => {
             {/* Lista de Barras de Progreso por Oficina */}
             <div className="space-y-4">
               {data?.avance_por_oficina && data.avance_por_oficina.length > 0 ? (
-                data.avance_por_oficina.slice(0, 5).map((of) => {
-                  const pct = of.porcentaje;
-                  // Colores institucionales: verde >= 80%, azul 60-79%, ámbar < 60%
-                  let barColor = 'bg-amber-600';
-                  if (pct >= 80) barColor = 'bg-emerald-600';
-                  else if (pct >= 60) barColor = 'bg-[#1E3A8A]';
+                <>
+                  {data.avance_por_oficina
+                    .slice((pageAvance - 1) * 10, pageAvance * 10)
+                    .map((of) => {
+                      const pct = of.porcentaje;
+                      // Colores institucionales: verde >= 80%, azul 60-79%, ámbar < 60%
+                      let barColor = 'bg-amber-600';
+                      if (pct >= 80) barColor = 'bg-emerald-600';
+                      else if (pct >= 60) barColor = 'bg-[#1E3A8A]';
 
-                  return (
-                    <div key={of.oficina_id} className="space-y-1.5">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-semibold text-slate-800">{of.nombre}</span>
-                        <span className="font-medium text-slate-600">
-                          {of.inventariados} / {of.total_bienes} · <strong className="text-slate-800">{pct}%</strong>
-                        </span>
-                      </div>
-                      <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-500 ${barColor}`}
-                          style={{ width: `${Math.min(pct, 100)}%` }}
-                        />
-                      </div>
+                      return (
+                        <div key={of.oficina_id} className="space-y-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-semibold text-slate-800">{of.nombre}</span>
+                            <span className="font-medium text-slate-600">
+                              {of.inventariados} / {of.total_bienes} · <strong className="text-slate-800">{pct}%</strong>
+                            </span>
+                          </div>
+                          <div className="w-full bg-slate-100 h-2 rounded-full overflow-hidden">
+                            <div
+                              className={`h-full rounded-full transition-all duration-500 ${barColor}`}
+                              style={{ width: `${Math.min(pct, 100)}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                  {data.avance_por_oficina.length > 10 && (
+                    <div className="pt-2">
+                      <TablePagination
+                        currentPage={pageAvance}
+                        lastPage={Math.max(1, Math.ceil(data.avance_por_oficina.length / 10))}
+                        total={data.avance_por_oficina.length}
+                        perPage={10}
+                        from={(pageAvance - 1) * 10 + 1}
+                        to={Math.min(pageAvance * 10, data.avance_por_oficina.length)}
+                        onPageChange={(p) => setPageAvance(p)}
+                        itemLabel="oficinas"
+                      />
                     </div>
-                  );
-                })
+                  )}
+                </>
               ) : (
                 <div className="py-8 text-center text-xs text-slate-400">
                   {loading ? 'Cargando consolidado de oficinas...' : 'Sin avance registrado (sin campaña activa).'}
@@ -286,24 +308,43 @@ export const DashboardPage: React.FC = () => {
             {/* Lista de últimos escaneos */}
             <div className="space-y-3.5">
               {data?.escaneos_recientes && data.escaneos_recientes.length > 0 ? (
-                data.escaneos_recientes.map((sc) => (
-                  <div key={sc.id} className="flex items-start justify-between gap-3 text-xs border-b border-slate-100 pb-3 last:border-0 last:pb-0">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 mb-0.5">
-                        <span className="font-mono text-[11px] font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
-                          {sc.codigo_qr}
+                <>
+                  {data.escaneos_recientes
+                    .slice((pageEscaneos - 1) * 10, pageEscaneos * 10)
+                    .map((sc) => (
+                      <div key={sc.id} className="flex items-start justify-between gap-3 text-xs border-b border-slate-100 pb-3 last:border-0 last:pb-0">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2 mb-0.5">
+                            <span className="font-mono text-[11px] font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">
+                              {sc.codigo_qr}
+                            </span>
+                          </div>
+                          <p className="font-semibold text-slate-800 truncate">{sc.nombre}</p>
+                          <p className="text-[11px] text-slate-500 truncate">
+                            {sc.oficina || 'Oficina'}
+                          </p>
+                        </div>
+                        <span className="text-[10px] text-slate-400 font-medium shrink-0 pt-0.5">
+                          {formatRelativeTime(sc.fecha_verificacion)}
                         </span>
                       </div>
-                      <p className="font-semibold text-slate-800 truncate">{sc.nombre}</p>
-                      <p className="text-[11px] text-slate-500 truncate">
-                        {sc.oficina || 'Oficina'}
-                      </p>
+                    ))}
+
+                  {data.escaneos_recientes.length > 10 && (
+                    <div className="pt-2">
+                      <TablePagination
+                        currentPage={pageEscaneos}
+                        lastPage={Math.max(1, Math.ceil(data.escaneos_recientes.length / 10))}
+                        total={data.escaneos_recientes.length}
+                        perPage={10}
+                        from={(pageEscaneos - 1) * 10 + 1}
+                        to={Math.min(pageEscaneos * 10, data.escaneos_recientes.length)}
+                        onPageChange={(p) => setPageEscaneos(p)}
+                        itemLabel="escaneos"
+                      />
                     </div>
-                    <span className="text-[10px] text-slate-400 font-medium shrink-0 pt-0.5">
-                      {formatRelativeTime(sc.fecha_verificacion)}
-                    </span>
-                  </div>
-                ))
+                  )}
+                </>
               ) : (
                 <div className="py-8 text-center text-xs text-slate-400">
                   {loading ? 'Cargando escaneos...' : 'Aún no hay escaneos registrados.'}

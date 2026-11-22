@@ -32,7 +32,7 @@ class ReporteController extends Controller
         $query = Bien::with([
             'oficina:id,codigo,nombre,sigla',
             'trabajador:id,dni,nombre_completo,cargo,oficina_id',
-        ]);
+        ])->where('estado_registro', 'ACTIVO');
 
         if ($request->filled('oficina_id')) {
             $query->where('oficina_id', $request->input('oficina_id'));
@@ -138,7 +138,7 @@ class ReporteController extends Controller
         $query = Bien::with([
             'oficina:id,codigo,nombre,sigla',
             'trabajador:id,dni,nombre_completo,cargo,oficina_id',
-        ]);
+        ])->where('estado_registro', 'ACTIVO');
 
         if ($campana) {
             // Bienes que:
@@ -226,7 +226,8 @@ class ReporteController extends Controller
 
         $oficinas = Oficina::where('activo', true)->orderBy('nombre')->get();
 
-        $bienesPerOficina = Bien::selectRaw('oficina_id, count(*) as total')
+        $bienesPerOficina = Bien::where('estado_registro', 'ACTIVO')
+            ->selectRaw('oficina_id, count(*) as total')
             ->groupBy('oficina_id')
             ->pluck('total', 'oficina_id');
 
@@ -235,6 +236,7 @@ class ReporteController extends Controller
 
         if ($campana) {
             $inventariadosPerOficina = VerificacionInventario::join('bienes', 'verificaciones_inventario.bien_id', '=', 'bienes.id')
+                ->where('bienes.estado_registro', 'ACTIVO')
                 ->where('verificaciones_inventario.campana_id', $campana->id)
                 ->whereNotIn('verificaciones_inventario.estado_verificado', ['FALTANTE', 'NO_LOCALIZADO'])
                 ->selectRaw('bienes.oficina_id, count(distinct verificaciones_inventario.bien_id) as total')
@@ -242,6 +244,7 @@ class ReporteController extends Controller
                 ->pluck('total', 'bienes.oficina_id');
 
             $faltantesPerOficina = VerificacionInventario::join('bienes', 'verificaciones_inventario.bien_id', '=', 'bienes.id')
+                ->where('bienes.estado_registro', 'ACTIVO')
                 ->where('verificaciones_inventario.campana_id', $campana->id)
                 ->whereIn('verificaciones_inventario.estado_verificado', ['FALTANTE', 'NO_LOCALIZADO'])
                 ->selectRaw('bienes.oficina_id, count(distinct verificaciones_inventario.bien_id) as total')
@@ -320,6 +323,7 @@ class ReporteController extends Controller
         $campanaActiva = CampanaInventario::where('estado', 'ACTIVA')->orderBy('id', 'desc')->first();
 
         $bienes = Bien::where('trabajador_id', $trabajador->id)
+            ->where('estado_registro', 'ACTIVO')
             ->orderBy('nombre')
             ->get();
 

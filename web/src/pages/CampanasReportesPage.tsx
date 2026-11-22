@@ -8,12 +8,20 @@ import {
   History,
 } from 'lucide-react';
 import apiClient from '../services/apiClient';
-import type { ApiResponse, CampanaInventario, DashboardData } from '../types';
+import type { ApiResponse, CampanaInventario, DashboardData, PaginationMeta } from '../types';
+import TablePagination from '../components/TablePagination';
 import exportService from '../utils/exportService';
 
 export const CampanasReportesPage: React.FC = () => {
   const [campanaActiva, setCampanaActiva] = useState<DashboardData | null>(null);
   const [campanasHistorial, setCampanasHistorial] = useState<CampanaInventario[]>([]);
+  const [pageCampanas, setPageCampanas] = useState(1);
+  const [paginationCampanas, setPaginationCampanas] = useState<PaginationMeta>({
+    current_page: 1,
+    last_page: 1,
+    per_page: 10,
+    total: 0,
+  });
   const [loading, setLoading] = useState(true);
 
   // Modal Nueva Campaña
@@ -29,22 +37,31 @@ export const CampanasReportesPage: React.FC = () => {
   const [downloading, setDownloading] = useState<string | null>(null);
 
   useEffect(() => {
-    fetchCampanas();
+    fetchCampanas(1);
   }, []);
 
-  const fetchCampanas = async () => {
+  const fetchCampanas = async (page = 1) => {
     try {
       setLoading(true);
       const [activaRes, listRes] = await Promise.all([
         apiClient.get<ApiResponse<DashboardData>>('/campanas/activa'),
-        apiClient.get<ApiResponse<CampanaInventario[]>>('/campanas'),
+        apiClient.get<ApiResponse<{ items: CampanaInventario[]; meta: PaginationMeta }>>('/campanas', {
+          params: { per_page: 10, page },
+        }),
       ]);
 
       if (activaRes.data.success && activaRes.data.data) {
         setCampanaActiva(activaRes.data.data);
       }
       if (listRes.data.success && listRes.data.data) {
-        setCampanasHistorial(listRes.data.data);
+        if ((listRes.data.data as any).items) {
+          setCampanasHistorial((listRes.data.data as any).items);
+          if ((listRes.data.data as any).meta) {
+            setPaginationCampanas((listRes.data.data as any).meta);
+          }
+        } else if (Array.isArray(listRes.data.data)) {
+          setCampanasHistorial(listRes.data.data as any);
+        }
       }
     } catch {
     } finally {
@@ -63,7 +80,7 @@ export const CampanasReportesPage: React.FC = () => {
       const res = await apiClient.patch(`/campanas/${campanaActiva.id}/cerrar`);
       if (res.data.success) {
         alert('Campaña cerrada exitosamente.');
-        fetchCampanas();
+        fetchCampanas(pageCampanas);
         window.dispatchEvent(new CustomEvent('campana-changed'));
       }
     } catch {
@@ -91,7 +108,7 @@ export const CampanasReportesPage: React.FC = () => {
       if (res.data.success) {
         setIsModalOpen(false);
         setFormNombre('');
-        fetchCampanas();
+        fetchCampanas(pageCampanas);
         window.dispatchEvent(new CustomEvent('campana-changed'));
       }
     } catch (err: any) {
@@ -423,6 +440,20 @@ export const CampanasReportesPage: React.FC = () => {
             </tbody>
           </table>
         </div>
+
+        <TablePagination
+          currentPage={pageCampanas}
+          lastPage={paginationCampanas.last_page}
+          total={paginationCampanas.total}
+          perPage={10}
+          from={paginationCampanas.from}
+          to={paginationCampanas.to}
+          onPageChange={(p) => {
+            setPageCampanas(p);
+            fetchCampanas(p);
+          }}
+          itemLabel="campañas"
+        />
       </div>
 
       {/* Modal Nueva Campaña */}

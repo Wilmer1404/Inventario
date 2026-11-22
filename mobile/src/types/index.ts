@@ -37,6 +37,8 @@ export interface Trabajador {
   oficina_id?: number;
   oficina?: Oficina;
   activo?: boolean;
+  motivo_baja?: string | null;
+  fecha_baja?: string | null;
 }
 
 export type TipoGestionBien = 'ACTIVO_UNICO' | 'CONSUMIBLE';
@@ -70,6 +72,9 @@ export interface Bien {
   modelo: string;
   numero_serie?: string | null;
   estado_conservacion: EstadoConservacion;
+  estado_registro?: 'ACTIVO' | 'BAJA';
+  motivo_baja?: string | null;
+  fecha_baja?: string | null;
   oficina_id?: number;
   oficina?: Oficina;
   trabajador_id?: number | null;
