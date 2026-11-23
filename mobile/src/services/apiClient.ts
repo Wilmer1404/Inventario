@@ -3,7 +3,8 @@ import { router } from 'expo-router';
 import { authStore } from '../store/authStore';
 import { clearAllCache } from '../store/dataCache';
 
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL || 'http://10.0.2.2:8000/api/v1';
+const rawBaseUrl = (process.env.EXPO_PUBLIC_API_URL || 'https://api-patrimonio.munimarcona.gob.pe/api/v1').trim();
+const BASE_URL = rawBaseUrl.endsWith('/') ? rawBaseUrl.slice(0, -1) : rawBaseUrl;
 
 export const apiClient: AxiosInstance = axios.create({
   baseURL: BASE_URL,

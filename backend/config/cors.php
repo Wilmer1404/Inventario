@@ -15,17 +15,23 @@ return [
     |
     */
 
-    'paths' => ['api/*', 'sanctum/csrf-cookie'],
+    'paths' => ['api/*', 'sanctum/csrf-cookie', 'storage/*'],
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => ['*'],
+    'allowed_origins' => array_values(array_unique(array_filter([
+        'https://inventario.munimarcona.gob.pe',
+        'http://inventario.munimarcona.gob.pe',
+        env('FRONTEND_URL'),
+        'http://localhost:5173',
+        'http://127.0.0.1:5173',
+    ]))),
 
     'allowed_origins_patterns' => [],
 
     'allowed_headers' => ['*'],
 
-    'exposed_headers' => [],
+    'exposed_headers' => ['Content-Disposition'],
 
     'max_age' => 0,
 

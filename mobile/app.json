@@ -1,7 +1,7 @@
 {
   "expo": {
-    "name": "mobile",
-    "slug": "mobile",
+    "name": "Patrimonio Marcona",
+    "slug": "patrimonio-marcona",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
@@ -9,11 +9,14 @@
     "scheme": "patrimonio-marcona",
     "ios": {
       "supportsTablet": true,
+      "bundleIdentifier": "pe.gob.munimarcona.patrimonio",
       "infoPlist": {
-        "NSCameraUsageDescription": "Patrimonio Marcona requiere acceso a la cámara para escanear códigos QR y códigos de barras de los bienes municipales."
+        "NSCameraUsageDescription": "Patrimonio Marcona requiere acceso a la cámara para escanear códigos QR y capturar fotografías de los bienes patrimoniales.",
+        "NSPhotoLibraryUsageDescription": "Patrimonio Marcona requiere acceso a la galería para seleccionar fotografías de los bienes patrimoniales."
       }
     },
     "android": {
+      "package": "pe.gob.munimarcona.patrimonio",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -22,7 +25,9 @@
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
-        "CAMERA"
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE"
       ]
     },
     "web": {
@@ -33,7 +38,14 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Patrimonio Marcona requiere acceso a la cámara para escanear códigos QR y códigos de barras de los bienes municipales."
+          "cameraPermission": "Patrimonio Marcona requiere acceso a la cámara para escanear códigos QR y capturar fotografías de los bienes patrimoniales."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Patrimonio Marcona requiere acceso a sus fotos para seleccionar fotografías de los bienes patrimoniales.",
+          "cameraPermission": "Patrimonio Marcona requiere acceso a la cámara para capturar fotografías de los bienes patrimoniales."
         }
       ]
     ]

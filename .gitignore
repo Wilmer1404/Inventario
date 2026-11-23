@@ -12,6 +12,7 @@ vendor/
 .env
 .env.backup
 .env.production
+!web/.env.production
 .env.local
 .env.*.local
 *.env
