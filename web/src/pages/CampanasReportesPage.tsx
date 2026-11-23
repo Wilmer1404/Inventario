@@ -8,11 +8,13 @@ import {
   History,
 } from 'lucide-react';
 import apiClient from '../services/apiClient';
+import { useAuth } from '../context/AuthContext';
 import type { ApiResponse, CampanaInventario, DashboardData, PaginationMeta } from '../types';
 import TablePagination from '../components/TablePagination';
 import exportService from '../utils/exportService';
 
 export const CampanasReportesPage: React.FC = () => {
+  const { isAdmin } = useAuth();
   const [campanaActiva, setCampanaActiva] = useState<DashboardData | null>(null);
   const [campanasHistorial, setCampanasHistorial] = useState<CampanaInventario[]>([]);
   const [pageCampanas, setPageCampanas] = useState(1);
@@ -198,22 +200,24 @@ export const CampanasReportesPage: React.FC = () => {
               </h2>
             </div>
 
-            <div className="flex items-center gap-2.5">
-              <button
-                onClick={handleCerrarCampana}
-                className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg shadow-sm transition-colors"
-              >
-                Cerrar Campaña
-              </button>
+            {isAdmin && (
+              <div className="flex items-center gap-2.5">
+                <button
+                  onClick={handleCerrarCampana}
+                  className="px-3.5 py-2 text-xs font-bold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg shadow-sm transition-colors"
+                >
+                  Cerrar Campaña
+                </button>
 
-              <button
-                onClick={() => setIsModalOpen(true)}
-                className="px-3.5 py-2 text-xs font-bold text-white bg-[#B91C1C] hover:bg-red-800 rounded-lg shadow-sm transition-colors flex items-center gap-1.5"
-              >
-                <Plus size={15} />
-                <span>Nueva Campaña</span>
-              </button>
-            </div>
+                <button
+                  onClick={() => setIsModalOpen(true)}
+                  className="px-3.5 py-2 text-xs font-bold text-white bg-[#B91C1C] hover:bg-red-800 rounded-lg shadow-sm transition-colors flex items-center gap-1.5"
+                >
+                  <Plus size={15} />
+                  <span>Nueva Campaña</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Barra de Progreso con Porcentaje Real */}
@@ -238,12 +242,16 @@ export const CampanasReportesPage: React.FC = () => {
       ) : (
         <div className="bg-white rounded-xl border border-slate-200 p-6 text-center">
           <p className="text-sm font-bold text-slate-800">No hay campaña activa actualmente</p>
-          <button
-            onClick={() => setIsModalOpen(true)}
-            className="mt-3 px-4 py-2 bg-[#B91C1C] text-white text-xs font-bold rounded-lg"
-          >
-            + Crear Nueva Campaña
-          </button>
+          {isAdmin ? (
+            <button
+              onClick={() => setIsModalOpen(true)}
+              className="mt-3 px-4 py-2 bg-[#B91C1C] text-white text-xs font-bold rounded-lg"
+            >
+              + Crear Nueva Campaña
+            </button>
+          ) : (
+            <p className="text-xs text-slate-500 mt-1">El Administrador de Control Patrimonial debe abrir una campaña.</p>
+          )}
         </div>
       )}
 

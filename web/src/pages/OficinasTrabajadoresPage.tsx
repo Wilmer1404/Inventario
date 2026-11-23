@@ -14,11 +14,13 @@ import {
   Lock,
 } from 'lucide-react';
 import apiClient from '../services/apiClient';
+import { useAuth } from '../context/AuthContext';
 import type { ApiResponse, Oficina, Trabajador, Bien, ActaTrabajadorData, PaginationMeta } from '../types';
 import TablePagination from '../components/TablePagination';
 import exportService from '../utils/exportService';
 
 export const OficinasTrabajadoresPage: React.FC = () => {
+  const { isAdmin } = useAuth();
   // Tabs: 'trabajadores' | 'oficinas'
   const [activeTab, setActiveTab] = useState<'trabajadores' | 'oficinas'>('trabajadores');
 
@@ -452,41 +454,43 @@ export const OficinasTrabajadoresPage: React.FC = () => {
           </button>
         </div>
 
-        {/* Botón Rojo Contextual */}
-        <div>
-          {activeTab === 'trabajadores' ? (
-            <button
-              onClick={() => {
-                setEditingTrabajador(null);
-                setFormTrabDni('');
-                setFormTrabNombre('');
-                setFormTrabCargo('');
-                setFormTrabOficinaId(oficinas[0]?.id || '');
-                setIsModalTrabajadorOpen(true);
-              }}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-[#B91C1C] hover:bg-red-800 text-white text-xs font-bold rounded-lg shadow-sm transition-colors"
-            >
-              <Plus size={15} />
-              <span>Registrar Trabajador</span>
-            </button>
-          ) : (
-            <button
-              onClick={() => {
-                setEditingOficina(null);
-                setFormOfNombre('');
-                setFormOfSigla('');
-                setFormOfCodigo('');
-                setSiglaManual(false);
-                setCodigoManual(false);
-                setIsModalOficinaOpen(true);
-              }}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-[#B91C1C] hover:bg-red-800 text-white text-xs font-bold rounded-lg shadow-sm transition-colors"
-            >
-              <Plus size={15} />
-              <span>Nueva Oficina</span>
-            </button>
-          )}
-        </div>
+        {/* Botón Rojo Contextual (solo Administrador) */}
+        {isAdmin && (
+          <div>
+            {activeTab === 'trabajadores' ? (
+              <button
+                onClick={() => {
+                  setEditingTrabajador(null);
+                  setFormTrabDni('');
+                  setFormTrabNombre('');
+                  setFormTrabCargo('');
+                  setFormTrabOficinaId(oficinas[0]?.id || '');
+                  setIsModalTrabajadorOpen(true);
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-[#B91C1C] hover:bg-red-800 text-white text-xs font-bold rounded-lg shadow-sm transition-colors"
+              >
+                <Plus size={15} />
+                <span>Registrar Trabajador</span>
+              </button>
+            ) : (
+              <button
+                onClick={() => {
+                  setEditingOficina(null);
+                  setFormOfNombre('');
+                  setFormOfSigla('');
+                  setFormOfCodigo('');
+                  setSiglaManual(false);
+                  setCodigoManual(false);
+                  setIsModalOficinaOpen(true);
+                }}
+                className="flex items-center gap-1.5 px-3.5 py-2 bg-[#B91C1C] hover:bg-red-800 text-white text-xs font-bold rounded-lg shadow-sm transition-colors"
+              >
+                <Plus size={15} />
+                <span>Nueva Oficina</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* 2. TAB TRABAJADORES */}
@@ -705,24 +709,26 @@ export const OficinasTrabajadoresPage: React.FC = () => {
                                 </button>
                               )}
 
-                              {/* Botón Editar */}
-                              <button
-                                onClick={() => {
-                                  setEditingTrabajador(t);
-                                  setFormTrabDni(t.dni);
-                                  setFormTrabNombre(t.nombre_completo);
-                                  setFormTrabCargo(t.cargo);
-                                  setFormTrabOficinaId(t.oficina_id || '');
-                                  setIsModalTrabajadorOpen(true);
-                                }}
-                                title="Editar trabajador"
-                                className="p-1.5 hover:bg-slate-100 text-slate-500 hover:text-slate-800 rounded-md transition-colors"
-                              >
-                                <Edit2 size={13} />
-                              </button>
+                              {/* Botón Editar (solo Administrador) */}
+                              {isAdmin && (
+                                <button
+                                  onClick={() => {
+                                    setEditingTrabajador(t);
+                                    setFormTrabDni(t.dni);
+                                    setFormTrabNombre(t.nombre_completo);
+                                    setFormTrabCargo(t.cargo);
+                                    setFormTrabOficinaId(t.oficina_id || '');
+                                    setIsModalTrabajadorOpen(true);
+                                  }}
+                                  title="Editar trabajador"
+                                  className="p-1.5 hover:bg-slate-100 text-slate-500 hover:text-slate-800 rounded-md transition-colors"
+                                >
+                                  <Edit2 size={13} />
+                                </button>
+                              )}
 
-                              {/* Botón Dar de Baja / Cese (solo si está activo) */}
-                              {!isCesado && (
+                              {/* Botón Dar de Baja / Cese (solo Administrador, si está activo) */}
+                              {isAdmin && !isCesado && (
                                 <button
                                   onClick={() => handleOpenBajaTrabajadorModal(t)}
                                   title="Dar de baja / cesar trabajador"
@@ -785,19 +791,19 @@ export const OficinasTrabajadoresPage: React.FC = () => {
                     <th className="py-3 px-4 text-center">Bienes Asignados</th>
                     <th className="py-3 px-4 text-center">Trabajadores</th>
                     <th className="py-3 px-4 text-center">Estado</th>
-                    <th className="py-3 px-4 text-center">Acciones</th>
+                    {isAdmin && <th className="py-3 px-4 text-center">Acciones</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {loadingOficinas ? (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center text-slate-400">
+                      <td colSpan={isAdmin ? 7 : 6} className="py-12 text-center text-slate-400">
                         Cargando oficinas...
                       </td>
                     </tr>
                   ) : oficinas.length === 0 ? (
                     <tr>
-                      <td colSpan={7} className="py-12 text-center text-slate-400">
+                      <td colSpan={isAdmin ? 7 : 6} className="py-12 text-center text-slate-400">
                         No se encontraron oficinas registradas.
                       </td>
                     </tr>
@@ -820,22 +826,24 @@ export const OficinasTrabajadoresPage: React.FC = () => {
                             {of.activo ? 'ACTIVO' : 'INACTIVO'}
                           </span>
                         </td>
-                        <td className="py-3 px-4 text-center">
-                          <button
-                            onClick={() => {
-                              setEditingOficina(of);
-                              setFormOfNombre(of.nombre);
-                              setFormOfSigla(of.sigla);
-                              setFormOfCodigo(of.codigo);
-                              setSiglaManual(true);
-                              setCodigoManual(true);
-                              setIsModalOficinaOpen(true);
-                            }}
-                            className="p-1.5 hover:bg-slate-100 text-slate-500 hover:text-slate-800 rounded-md transition-colors"
-                          >
-                            <Edit2 size={14} />
-                          </button>
-                        </td>
+                        {isAdmin && (
+                          <td className="py-3 px-4 text-center">
+                            <button
+                              onClick={() => {
+                                setEditingOficina(of);
+                                setFormOfNombre(of.nombre);
+                                setFormOfSigla(of.sigla);
+                                setFormOfCodigo(of.codigo);
+                                setSiglaManual(true);
+                                setCodigoManual(true);
+                                setIsModalOficinaOpen(true);
+                              }}
+                              className="p-1.5 hover:bg-slate-100 text-slate-500 hover:text-slate-800 rounded-md transition-colors"
+                            >
+                              <Edit2 size={14} />
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}

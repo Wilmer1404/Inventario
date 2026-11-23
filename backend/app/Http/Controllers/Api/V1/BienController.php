@@ -235,19 +235,21 @@ class BienController extends Controller
      */
     public function update(Request $request, Bien $bien): JsonResponse
     {
-        $bien->update($request->only([
-            'codigo_patrimonial',
-            'nombre',
-            'categoria',
-            'marca',
-            'modelo',
-            'numero_serie',
-            'estado_conservacion',
-            'oficina_id',
-            'trabajador_id',
-            'foto_url',
-            'observaciones',
-        ]));
+        $validated = $request->validate([
+            'codigo_patrimonial' => ['nullable', 'string', 'max:50'],
+            'nombre' => ['sometimes', 'required', 'string', 'max:255'],
+            'categoria' => ['sometimes', 'required', 'string', 'max:100'],
+            'marca' => ['nullable', 'string', 'max:120'],
+            'modelo' => ['nullable', 'string', 'max:120'],
+            'numero_serie' => ['nullable', 'string', 'max:100'],
+            'estado_conservacion' => ['nullable', 'in:BUENO,REGULAR,MALO,EN_REPARACION,BAJA'],
+            'oficina_id' => ['sometimes', 'required', 'exists:oficinas,id'],
+            'trabajador_id' => ['nullable', 'exists:trabajadores,id'],
+            'foto_url' => ['nullable', 'string'],
+            'observaciones' => ['nullable', 'string'],
+        ]);
+
+        $bien->update($validated);
 
         $this->hydrateBienDetalle($bien);
 
@@ -259,6 +261,22 @@ class BienController extends Controller
      */
     public function destroy(Bien $bien): JsonResponse
     {
+        if ($bien->verificaciones()->exists() || $bien->historialMovimientos()->exists()) {
+            return $this->errorResponse('No se puede eliminar físicamente este bien porque posee historial o verificaciones de inventario. Utilice la opción Dar de baja.', 422);
+        }
+
+        if ($bien->foto_url) {
+            $ruta = null;
+            if (str_contains($bien->foto_url, '/storage/')) {
+                $ruta = substr($bien->foto_url, strpos($bien->foto_url, '/storage/') + strlen('/storage/'));
+            } elseif (! str_starts_with($bien->foto_url, 'http') && ! str_starts_with($bien->foto_url, '/')) {
+                $ruta = $bien->foto_url;
+            }
+            if ($ruta && Storage::disk('public')->exists($ruta)) {
+                Storage::disk('public')->delete($ruta);
+            }
+        }
+
         $bien->delete();
 
         return $this->successResponse(null, 'Bien patrimonial eliminado exitosamente.');

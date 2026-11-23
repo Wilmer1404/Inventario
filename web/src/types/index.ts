@@ -16,6 +16,16 @@ export interface User {
   activo: boolean;
 }
 
+export interface UsuarioSistema {
+  id: number;
+  name: string;
+  dni: string;
+  email: string;
+  rol: 'ADMIN' | 'INVENTARIADOR';
+  activo: boolean;
+  created_at?: string;
+}
+
 export interface Oficina {
   id: number;
   codigo: string;

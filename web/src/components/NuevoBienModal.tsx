@@ -89,8 +89,8 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({ isOpen, onClose,
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!codigoQr.trim() || !nombre.trim() || !marca.trim() || !modelo.trim() || !oficinaId) {
-      setErrorMsg('Por favor complete los campos obligatorios: Código QR, Nombre, Marca, Modelo y Oficina.');
+    if (!codigoQr.trim() || !nombre.trim() || !oficinaId) {
+      setErrorMsg('Por favor complete los campos obligatorios: Código QR, Nombre y Oficina.');
       return;
     }
 
@@ -103,8 +103,8 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({ isOpen, onClose,
         tipo_gestion: tipoGestion,
         nombre: nombre.trim(),
         categoria: categoria.trim(),
-        marca: marca.trim(),
-        modelo: modelo.trim(),
+        marca: marca.trim() || null,
+        modelo: modelo.trim() || null,
         numero_serie: numeroSerie.trim() || null,
         estado_conservacion: estadoConservacion,
         oficina_id: Number(oficinaId),
@@ -255,14 +255,13 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({ isOpen, onClose,
             {/* Marca */}
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Marca <span className="text-red-600">*</span>
+                Marca <span className="text-slate-400 font-normal">(Opcional)</span>
               </label>
               <input
                 type="text"
-                placeholder="Ej: HP, Dell, Lenovo"
+                placeholder="Ej: HP, Dell, Lenovo (Opcional)"
                 value={marca}
                 onChange={(e) => setMarca(e.target.value)}
-                required
                 className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
               />
             </div>
@@ -270,14 +269,13 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({ isOpen, onClose,
             {/* Modelo */}
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Modelo <span className="text-red-600">*</span>
+                Modelo <span className="text-slate-400 font-normal">(Opcional)</span>
               </label>
               <input
                 type="text"
-                placeholder="Ej: ProBook 450 G9"
+                placeholder="Ej: ProBook 450 G9 (Opcional)"
                 value={modelo}
                 onChange={(e) => setModelo(e.target.value)}
-                required
                 className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
               />
             </div>
@@ -312,7 +310,6 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({ isOpen, onClose,
                 <option value="REGULAR">REGULAR (Desgaste moderado)</option>
                 <option value="MALO">MALO (Falla operativa)</option>
                 <option value="EN_REPARACION">EN REPARACIÓN</option>
-                <option value="BAJA">PARA BAJA PATRIMONIAL</option>
               </select>
             </div>
           </div>

@@ -90,7 +90,7 @@ export default function DashboardScreen() {
               Hola, {user?.name || 'Carlos Mendoza'}
             </Text>
             <Text style={styles.roleText} numberOfLines={1}>
-              {user?.rol || 'Inventariador'} · Control Patrimonial
+              {user?.rol?.toUpperCase() === 'ADMIN' ? 'Administrador' : 'Inventariador'} · Control Patrimonial
             </Text>
           </View>
         </View>

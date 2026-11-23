@@ -48,9 +48,11 @@ export default function LoginScreen() {
         Alert.alert('Error', response.data.message || 'Error al iniciar sesión.');
       }
     } catch (error: any) {
+      const status = error.response?.status;
       const msg =
         error.response?.data?.message || 'Credenciales inválidas o error de conexión con el servidor.';
-      Alert.alert('Error de Acceso', msg);
+      const title = status === 403 ? 'Cuenta Desactivada' : 'Error de Acceso';
+      Alert.alert(title, msg);
     } finally {
       setLoading(false);
     }

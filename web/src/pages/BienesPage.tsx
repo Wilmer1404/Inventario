@@ -19,6 +19,7 @@ import {
   Camera,
   ZoomIn,
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import apiClient from '../services/apiClient';
 import type { ApiResponse, Bien, Oficina, PaginationMeta, EstadoConservacion } from '../types';
 import TablePagination from '../components/TablePagination';
@@ -26,6 +27,7 @@ import exportService from '../utils/exportService';
 import { compressImageFile } from '../utils/imageCompressor';
 
 export const BienesPage: React.FC = () => {
+  const { isAdmin } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -450,8 +452,8 @@ export const BienesPage: React.FC = () => {
         </div>
       </div>
 
-      {/* 2. Barra Contextual de Selección Múltiple */}
-      {selectedIds.length > 0 && (
+      {/* 2. Barra Contextual de Selección Múltiple (solo Administrador) */}
+      {isAdmin && selectedIds.length > 0 && (
         <div className="flex items-center justify-between px-4 py-2.5 bg-blue-50 border border-blue-200 text-blue-900 rounded-xl shadow-sm animate-fade-in">
           <div className="flex items-center gap-2 text-xs font-semibold">
             <span className="w-2 h-2 rounded-full bg-blue-600" />
@@ -529,14 +531,16 @@ export const BienesPage: React.FC = () => {
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-slate-500 font-bold uppercase tracking-wider text-[10px]">
-                <th className="py-3.5 px-4 w-10 text-center">
-                  <input
-                    type="checkbox"
-                    checked={bienes.length > 0 && selectedIds.length === bienes.length}
-                    onChange={handleSelectAll}
-                    className="w-4 h-4 rounded text-red-600 border-slate-300 accent-red-600 cursor-pointer"
-                  />
-                </th>
+                {isAdmin && (
+                  <th className="py-3.5 px-4 w-10 text-center">
+                    <input
+                      type="checkbox"
+                      checked={bienes.length > 0 && selectedIds.length === bienes.length}
+                      onChange={handleSelectAll}
+                      className="w-4 h-4 rounded text-red-600 border-slate-300 accent-red-600 cursor-pointer"
+                    />
+                  </th>
+                )}
                 <th className="py-3.5 px-4">Bien</th>
                 <th className="py-3.5 px-4">Código QR</th>
                 <th className="py-3.5 px-4">N.º de Serie</th>
@@ -549,13 +553,13 @@ export const BienesPage: React.FC = () => {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400">
+                  <td colSpan={isAdmin ? 8 : 7} className="py-12 text-center text-slate-400">
                     Cargando bienes patrimoniales...
                   </td>
                 </tr>
               ) : bienes.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center">
+                  <td colSpan={isAdmin ? 8 : 7} className="py-12 text-center">
                     <PackageOpen size={36} className="mx-auto text-slate-300 mb-2" />
                     <p className="text-slate-500 font-semibold text-xs">No se encontraron bienes</p>
                     <p className="text-slate-400 text-[11px]">Intenta ajustar los filtros de búsqueda.</p>
@@ -575,19 +579,21 @@ export const BienesPage: React.FC = () => {
                         isBaja ? 'bg-red-50/20' : isChecked ? 'bg-red-50/30' : ''
                       }`}
                     >
-                      {/* Checkbox */}
-                      <td className="py-3 px-4 text-center">
-                        {isBaja ? (
-                          <span className="text-slate-300 font-bold select-none text-xs">—</span>
-                        ) : (
-                          <input
-                            type="checkbox"
-                            checked={isChecked}
-                            onChange={() => handleToggleRow(bien.id)}
-                            className="w-4 h-4 rounded text-red-600 border-slate-300 accent-red-600 cursor-pointer"
-                          />
-                        )}
-                      </td>
+                      {/* Checkbox (solo Administrador) */}
+                      {isAdmin && (
+                        <td className="py-3 px-4 text-center">
+                          {isBaja ? (
+                            <span className="text-slate-300 font-bold select-none text-xs">—</span>
+                          ) : (
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => handleToggleRow(bien.id)}
+                              className="w-4 h-4 rounded text-red-600 border-slate-300 accent-red-600 cursor-pointer"
+                            />
+                          )}
+                        </td>
+                      )}
 
                       {/* Bien: Miniatura + Nombre + Marca / Categoría */}
                       <td className="py-3 px-4">
@@ -711,8 +717,8 @@ export const BienesPage: React.FC = () => {
                             <Eye size={15} />
                           </button>
 
-                          {/* Imprimir Sticker QR (oculto si está de baja) */}
-                          {!isBaja && (
+                          {/* Imprimir Sticker QR (solo Administrador, oculto si está de baja) */}
+                          {isAdmin && !isBaja && (
                             <button
                               onClick={() => handlePrintIndividualSticker(bien)}
                               title="Imprimir sticker QR"
@@ -731,8 +737,8 @@ export const BienesPage: React.FC = () => {
                             <Edit2 size={15} />
                           </button>
 
-                          {/* Dar de Baja Patrimonial (oculto si ya está de baja) */}
-                          {!isBaja && (
+                          {/* Dar de Baja Patrimonial (solo Administrador, oculto si ya está de baja) */}
+                          {isAdmin && !isBaja && (
                             <button
                               onClick={() => handleOpenBajaModal(bien)}
                               title="Dar de baja patrimonial"
@@ -920,13 +926,15 @@ export const BienesPage: React.FC = () => {
               )}
 
               <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
-                <button
-                  onClick={() => handlePrintIndividualSticker(detailModalBien)}
-                  className="px-3 py-1.5 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
-                >
-                  <Printer size={14} />
-                  <span>Imprimir Sticker</span>
-                </button>
+                {isAdmin && (
+                  <button
+                    onClick={() => handlePrintIndividualSticker(detailModalBien)}
+                    className="px-3 py-1.5 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <Printer size={14} />
+                    <span>Imprimir Sticker</span>
+                  </button>
+                )}
                 <button
                   onClick={() => setDetailModalBien(null)}
                   className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-semibold"
@@ -961,8 +969,8 @@ export const BienesPage: React.FC = () => {
                 try {
                   const res = await apiClient.put(`/bienes/${editModalBien.id}`, {
                     nombre: editModalBien.nombre,
-                    marca: editModalBien.marca,
-                    modelo: editModalBien.modelo,
+                    marca: editModalBien.marca?.trim() || null,
+                    modelo: editModalBien.modelo?.trim() || null,
                     numero_serie: editModalBien.numero_serie,
                     estado_conservacion: editModalBien.estado_conservacion,
                     oficina_id: editModalBien.oficina_id,
@@ -1006,26 +1014,30 @@ export const BienesPage: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-600 font-semibold mb-1">Marca</label>
+                  <label className="block text-slate-600 font-semibold mb-1">
+                    Marca <span className="text-slate-400 font-normal">(Opcional)</span>
+                  </label>
                   <input
                     type="text"
-                    value={editModalBien.marca}
+                    placeholder="Ej: HP, Dell (Opcional)"
+                    value={editModalBien.marca || ''}
                     onChange={(e) =>
                       setEditModalBien({ ...editModalBien, marca: e.target.value })
                     }
-                    required
                     className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-600 font-semibold mb-1">Modelo</label>
+                  <label className="block text-slate-600 font-semibold mb-1">
+                    Modelo <span className="text-slate-400 font-normal">(Opcional)</span>
+                  </label>
                   <input
                     type="text"
-                    value={editModalBien.modelo}
+                    placeholder="Ej: ProBook 450 (Opcional)"
+                    value={editModalBien.modelo || ''}
                     onChange={(e) =>
                       setEditModalBien({ ...editModalBien, modelo: e.target.value })
                     }
-                    required
                     className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white"
                   />
                 </div>
@@ -1048,7 +1060,6 @@ export const BienesPage: React.FC = () => {
                     <option value="REGULAR">REGULAR</option>
                     <option value="MALO">MALO</option>
                     <option value="EN_REPARACION">EN REPARACIÓN</option>
-                    <option value="BAJA">BAJA</option>
                   </select>
                 </div>
                 <div>

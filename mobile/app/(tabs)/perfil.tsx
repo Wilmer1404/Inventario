@@ -119,12 +119,30 @@ export default function PerfilScreen() {
             {user?.name || 'Carlos Mendoza Sánchez'}
           </Text>
 
-          <View style={styles.rolePill}>
-            <ShieldCheck size={13} color={MARCONA_COLORS.blue} />
-            <Text style={styles.rolePillText}>
-              {user?.rol || 'INVENTARIADOR'}
+          <View
+            style={[
+              styles.rolePill,
+              user?.rol?.toUpperCase() === 'ADMIN' ? styles.rolePillAdmin : styles.rolePillInventariador,
+            ]}
+          >
+            <ShieldCheck
+              size={13}
+              color={user?.rol?.toUpperCase() === 'ADMIN' ? MARCONA_COLORS.blue : '#047857'}
+            />
+            <Text
+              style={[
+                styles.rolePillText,
+                user?.rol?.toUpperCase() === 'ADMIN' ? { color: MARCONA_COLORS.blue } : { color: '#047857' },
+              ]}
+            >
+              {user?.rol?.toUpperCase() === 'ADMIN' ? 'ADMINISTRADOR' : 'INVENTARIADOR'}
             </Text>
           </View>
+          <Text style={styles.roleScopeText}>
+            {user?.rol?.toUpperCase() === 'ADMIN'
+              ? 'Control total del sistema'
+              : 'Operador de campo · Escaneo, registro y kits'}
+          </Text>
         </View>
 
         {/* Datos de Sesión */}
@@ -273,7 +291,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   rolePill: {
-    backgroundColor: MARCONA_COLORS.blueLight,
     paddingHorizontal: 12,
     paddingVertical: 4,
     borderRadius: 999,
@@ -281,12 +298,24 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
+  rolePillAdmin: {
+    backgroundColor: MARCONA_COLORS.blueLight,
+  },
+  rolePillInventariador: {
+    backgroundColor: '#D1FAE5',
+  },
   rolePillText: {
-    color: MARCONA_COLORS.blue,
     fontWeight: '800',
     fontSize: 11,
     marginLeft: 6,
     letterSpacing: 0.5,
+  },
+  roleScopeText: {
+    fontSize: 11,
+    color: MARCONA_COLORS.slate500,
+    marginTop: 6,
+    textAlign: 'center',
+    fontWeight: '500',
   },
   card: {
     backgroundColor: MARCONA_COLORS.white,

@@ -44,7 +44,7 @@ export default function NuevoBienScreen() {
   const [marca, setMarca] = useState('');
   const [modelo, setModelo] = useState('');
   const [numeroSerie, setNumeroSerie] = useState('');
-  const [estadoConservacion] = useState<EstadoConservacion>('BUENO');
+  const [estadoConservacion, setEstadoConservacion] = useState<EstadoConservacion>('BUENO');
 
   // Fotografía
   const [photoUri, setPhotoUri] = useState<string | null>(null);
@@ -166,8 +166,8 @@ export default function NuevoBienScreen() {
   };
 
   const handleRegistrarBien = async () => {
-    if (!codigoQr.trim() || !nombre.trim() || !marca.trim() || !modelo.trim() || !selectedOficina) {
-      Alert.alert('Atención', 'Por favor complete el código QR, nombre, marca, modelo y oficina.');
+    if (!codigoQr.trim() || !nombre.trim() || !selectedOficina) {
+      Alert.alert('Atención', 'Por favor complete el código QR, nombre y oficina.');
       return;
     }
 
@@ -179,8 +179,8 @@ export default function NuevoBienScreen() {
         tipo_gestion: 'ACTIVO_UNICO',
         nombre: nombre.trim(),
         categoria: categoria.trim(),
-        marca: marca.trim(),
-        modelo: modelo.trim(),
+        marca: marca.trim() || null,
+        modelo: modelo.trim() || null,
         numero_serie: numeroSerie.trim() || null,
         estado_conservacion: estadoConservacion,
         oficina_id: selectedOficina.id,
@@ -298,10 +298,10 @@ export default function NuevoBienScreen() {
             </View>
 
             <View style={styles.col}>
-              <Text style={styles.label}>Marca *</Text>
+              <Text style={styles.label}>Marca (Opcional)</Text>
               <TextInput
                 style={styles.input}
-                placeholder="HP, Lenovo..."
+                placeholder="HP, Dell... (Opcional)"
                 placeholderTextColor={MARCONA_COLORS.slate400}
                 value={marca}
                 onChangeText={setMarca}
@@ -312,10 +312,10 @@ export default function NuevoBienScreen() {
           {/* Modelo y N° Serie */}
           <View style={styles.row}>
             <View style={styles.col}>
-              <Text style={styles.label}>Modelo *</Text>
+              <Text style={styles.label}>Modelo (Opcional)</Text>
               <TextInput
                 style={styles.input}
-                placeholder="ProBook 450..."
+                placeholder="ProBook 450... (Opcional)"
                 placeholderTextColor={MARCONA_COLORS.slate400}
                 value={modelo}
                 onChangeText={setModelo}
@@ -332,6 +332,40 @@ export default function NuevoBienScreen() {
                 onChangeText={setNumeroSerie}
                 autoCapitalize="characters"
               />
+            </View>
+          </View>
+
+          {/* Estado de Conservación */}
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Estado de Conservación</Text>
+            <View style={styles.conservacionRow}>
+              {(['BUENO', 'REGULAR', 'MALO', 'EN_REPARACION'] as const).map((est) => {
+                const isSelected = estadoConservacion === est;
+                const label =
+                  est === 'EN_REPARACION'
+                    ? 'En Reparación'
+                    : est.charAt(0) + est.slice(1).toLowerCase();
+                return (
+                  <TouchableOpacity
+                    key={est}
+                    style={[
+                      styles.conservacionPill,
+                      isSelected && styles.conservacionPillActive,
+                    ]}
+                    onPress={() => setEstadoConservacion(est)}
+                    activeOpacity={0.7}
+                  >
+                    <Text
+                      style={[
+                        styles.conservacionText,
+                        isSelected && styles.conservacionTextActive,
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
             </View>
           </View>
 
@@ -792,5 +826,30 @@ const styles = StyleSheet.create({
     color: MARCONA_COLORS.slate500,
     marginTop: 6,
     fontWeight: '600',
+  },
+  conservacionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  conservacionPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: MARCONA_COLORS.slate100,
+    borderWidth: 1,
+    borderColor: MARCONA_COLORS.slate200,
+  },
+  conservacionPillActive: {
+    backgroundColor: MARCONA_COLORS.red,
+    borderColor: MARCONA_COLORS.red,
+  },
+  conservacionText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: MARCONA_COLORS.slate600,
+  },
+  conservacionTextActive: {
+    color: MARCONA_COLORS.white,
   },
 });

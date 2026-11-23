@@ -67,4 +67,12 @@ class User extends Authenticatable
     {
         return $this->hasMany(HistorialMovimiento::class, 'user_id');
     }
+
+    /**
+     * Determina si el usuario tiene rol de Administrador.
+     */
+    public function esAdmin(): bool
+    {
+        return strtoupper((string) $this->rol) === 'ADMIN';
+    }
 }

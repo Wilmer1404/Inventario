@@ -11,12 +11,14 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import apiClient from '../services/apiClient';
+import { useAuth } from '../context/AuthContext';
 import type { ApiResponse, DashboardData } from '../types';
 import TablePagination from '../components/TablePagination';
 import exportService from '../utils/exportService';
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
+  const { isAdmin } = useAuth();
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [exportingGeneral, setExportingGeneral] = useState(false);
@@ -118,17 +120,21 @@ export const DashboardPage: React.FC = () => {
                 No hay una campaña de inventario activa
               </h4>
               <p className="text-[11px] text-amber-700">
-                Inicie una nueva campaña institucional para comenzar la verificación física y medir el avance patrimonial.
+                {isAdmin
+                  ? 'Inicie una nueva campaña institucional para comenzar la verificación física y medir el avance patrimonial.'
+                  : 'El Administrador de Control Patrimonial debe abrir una campaña para registrar avances de inventario.'}
               </p>
             </div>
           </div>
-          <button
-            onClick={() => navigate('/campanas-reportes')}
-            className="px-3.5 py-1.5 bg-[#B91C1C] hover:bg-red-800 text-white rounded-lg text-xs font-bold transition-colors shrink-0 flex items-center gap-1.5"
-          >
-            <span>Crear primera campaña</span>
-            <ArrowRight size={13} />
-          </button>
+          {isAdmin && (
+            <button
+              onClick={() => navigate('/campanas-reportes')}
+              className="px-3.5 py-1.5 bg-[#B91C1C] hover:bg-red-800 text-white rounded-lg text-xs font-bold transition-colors shrink-0 flex items-center gap-1.5"
+            >
+              <span>Crear primera campaña</span>
+              <ArrowRight size={13} />
+            </button>
+          )}
         </div>
       )}
 

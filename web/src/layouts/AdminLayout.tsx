@@ -11,25 +11,27 @@ import {
   Search,
   Plus,
   Radio,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import apiClient from '../services/apiClient';
 import type { ApiResponse, CampanaInventario } from '../types';
 import { NuevoBienModal } from '../components/NuevoBienModal';
 
-const navItems = [
-  { name: 'Dashboard', path: '/', icon: LayoutDashboard },
-  { name: 'Catálogo de Bienes', path: '/bienes', icon: Package },
-  { name: 'Generador de QR (PDF)', path: '/generador-qr', icon: QrCode },
-  { name: 'Oficinas y Trabajadores', path: '/oficinas-trabajadores', icon: Users },
-  { name: 'Kits y Vinculaciones', path: '/kits', icon: ArrowLeftRight },
-  { name: 'Campañas y Reportes', path: '/campanas-reportes', icon: FileText },
-];
-
 export const AdminLayout: React.FC = () => {
-  const { user, logout } = useAuth();
+  const { user, isAdmin, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+
+  const navItems = [
+    { name: 'Dashboard', path: '/', icon: LayoutDashboard },
+    { name: 'Catálogo de Bienes', path: '/bienes', icon: Package },
+    ...(isAdmin ? [{ name: 'Generador de QR (PDF)', path: '/generador-qr', icon: QrCode }] : []),
+    { name: 'Oficinas y Trabajadores', path: '/oficinas-trabajadores', icon: Users },
+    { name: 'Kits y Vinculaciones', path: '/kits', icon: ArrowLeftRight },
+    { name: 'Campañas y Reportes', path: '/campanas-reportes', icon: FileText },
+    ...(isAdmin ? [{ name: 'Usuarios', path: '/usuarios', icon: ShieldCheck }] : []),
+  ];
 
   const [campanaActiva, setCampanaActiva] = useState<CampanaInventario | null>(null);
   const [globalSearch, setGlobalSearch] = useState('');
@@ -97,6 +99,7 @@ export const AdminLayout: React.FC = () => {
     if (path.startsWith('/oficinas-trabajadores')) return 'Oficinas y Trabajadores Custodios';
     if (path.startsWith('/kits')) return 'Kits y Vinculaciones Patrimoniales';
     if (path.startsWith('/campanas-reportes')) return 'Campañas y Reportes Oficiales';
+    if (path.startsWith('/usuarios')) return 'Gestión de Usuarios del Sistema';
     return 'Panel Administrativo';
   };
 
@@ -118,7 +121,7 @@ export const AdminLayout: React.FC = () => {
             </div>
           </div>
 
-          {/* Menú de Navegación (6 ítems) */}
+          {/* Menú de Navegación */}
           <nav className="p-3 space-y-1">
             {navItems.map((item) => {
               const Icon = item.icon;
@@ -155,9 +158,9 @@ export const AdminLayout: React.FC = () => {
               {getInitials(user?.name)}
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs font-bold text-slate-800 truncate">{user?.name || 'Wilmer Samir'}</p>
-              <p className="text-[11px] text-slate-500 truncate capitalize">
-                {user?.rol === 'ADMIN' ? 'Administrador' : user?.rol || 'Administrador'}
+              <p className="text-xs font-bold text-slate-800 truncate">{user?.name || 'Usuario'}</p>
+              <p className="text-[11px] text-slate-500 truncate">
+                {user?.rol?.toUpperCase() === 'ADMIN' ? 'Administrador' : 'Inventariador'}
               </p>
             </div>
           </div>

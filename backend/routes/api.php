@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\OficinaController;
 use App\Http\Controllers\Api\V1\QrLoteController;
 use App\Http\Controllers\Api\V1\ReporteController;
 use App\Http\Controllers\Api\V1\TrabajadorController;
+use App\Http\Controllers\Api\V1\UsuarioController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -26,7 +27,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
     });
 
-    // Rutas protegidas mediante tokens Bearer Sanctum
+    // Rutas protegidas para usuarios autenticados (ADMIN e INVENTARIADOR)
     Route::middleware('auth:sanctum')->group(function () {
         // Autenticación y sesión
         Route::prefix('auth')->group(function () {
@@ -34,41 +35,30 @@ Route::prefix('v1')->group(function () {
             Route::post('/logout', [AuthController::class, 'logout']);
         });
 
-        // Oficinas municipales
+        // Lectura de oficinas y trabajadores (ADMIN e INVENTARIADOR)
         Route::get('/oficinas', [OficinaController::class, 'index']);
-        Route::post('/oficinas', [OficinaController::class, 'store']);
-        Route::put('/oficinas/{oficina}', [OficinaController::class, 'update']);
-
-        // Trabajadores municipales
         Route::get('/trabajadores', [TrabajadorController::class, 'index']);
-        Route::post('/trabajadores', [TrabajadorController::class, 'store']);
-        Route::put('/trabajadores/{trabajador}', [TrabajadorController::class, 'update']);
-        Route::patch('/trabajadores/{trabajador}/baja', [TrabajadorController::class, 'baja']);
 
-        // Bienes patrimoniales y escaneo QR
+        // Bienes patrimoniales y escaneo QR (ADMIN e INVENTARIADOR)
         Route::get('/bienes/qr/{codigo_qr}', [BienController::class, 'showByQr']);
         Route::post('/bienes/{bien}/foto', [BienController::class, 'subirFoto']);
-        Route::patch('/bienes/{bien}/baja', [BienController::class, 'baja']);
-        Route::apiResource('bienes', BienController::class)->parameters(['bienes' => 'bien']);
+        Route::apiResource('bienes', BienController::class)->except(['destroy'])->parameters(['bienes' => 'bien']);
 
-        // Vinculación y gestión de Kits de trabajo
+        // Vinculación y gestión de Kits de trabajo (ADMIN e INVENTARIADOR)
         Route::prefix('kits')->group(function () {
             Route::post('/vincular', [KitController::class, 'vincular']);
             Route::get('/trabajador/{trabajador_id}', [KitController::class, 'getByTrabajador']);
         });
 
-        // Campañas de inventario y verificaciones
+        // Campañas de inventario: consultas y verificaciones (ADMIN e INVENTARIADOR)
         Route::prefix('campanas')->group(function () {
             Route::get('/', [CampanaController::class, 'index']);
-            Route::post('/', [CampanaController::class, 'store']);
             Route::get('/activa', [CampanaController::class, 'activa']);
-            Route::patch('/{campana}/cerrar', [CampanaController::class, 'cerrar']);
             Route::get('/{campana_id}/resumen', [CampanaController::class, 'verificaciones']);
         });
-
         Route::post('/verificaciones', [CampanaController::class, 'storeVerificacion']);
 
-        // Reportes oficiales para auditoría y emisión de actas
+        // Reportes oficiales para auditoría y emisión de actas (ADMIN e INVENTARIADOR)
         Route::prefix('reportes')->group(function () {
             Route::get('/inventario-general', [ReporteController::class, 'inventarioGeneral']);
             Route::get('/faltantes', [ReporteController::class, 'faltantes']);
@@ -77,11 +67,42 @@ Route::prefix('v1')->group(function () {
             Route::get('/acta-trabajador/{trabajador}', [ReporteController::class, 'actaTrabajador']);
         });
 
-        // Control de lotes y correlativos QR
-        Route::prefix('qr')->group(function () {
-            Route::get('/siguiente', [QrLoteController::class, 'siguiente']);
-            Route::post('/generar-lote', [QrLoteController::class, 'generarLote']);
-            Route::get('/lotes', [QrLoteController::class, 'lotes']);
+        // ------------------------------------------------------------------
+        // Rutas EXCLUSIVAS de ADMIN ('role:ADMIN')
+        // ------------------------------------------------------------------
+        Route::middleware('role:ADMIN')->group(function () {
+            // Gestión de Usuarios del Sistema
+            Route::prefix('usuarios')->group(function () {
+                Route::get('/', [UsuarioController::class, 'index']);
+                Route::post('/', [UsuarioController::class, 'store']);
+                Route::put('/{usuario}', [UsuarioController::class, 'update']);
+                Route::patch('/{usuario}/password', [UsuarioController::class, 'updatePassword']);
+                Route::patch('/{usuario}/estado', [UsuarioController::class, 'updateEstado']);
+            });
+
+            // Generación y control de lotes QR
+            Route::prefix('qr')->group(function () {
+                Route::get('/siguiente', [QrLoteController::class, 'siguiente']);
+                Route::post('/generar-lote', [QrLoteController::class, 'generarLote']);
+                Route::get('/lotes', [QrLoteController::class, 'lotes']);
+            });
+
+            // Escritura y modificaciones en Oficinas
+            Route::post('/oficinas', [OficinaController::class, 'store']);
+            Route::put('/oficinas/{oficina}', [OficinaController::class, 'update']);
+
+            // Escritura y modificaciones en Trabajadores
+            Route::post('/trabajadores', [TrabajadorController::class, 'store']);
+            Route::put('/trabajadores/{trabajador}', [TrabajadorController::class, 'update']);
+            Route::patch('/trabajadores/{trabajador}/baja', [TrabajadorController::class, 'baja']);
+
+            // Eliminación y baja de Bienes
+            Route::delete('/bienes/{bien}', [BienController::class, 'destroy']);
+            Route::patch('/bienes/{bien}/baja', [BienController::class, 'baja']);
+
+            // Apertura y cierre de Campañas de Inventario
+            Route::post('/campanas', [CampanaController::class, 'store']);
+            Route::patch('/campanas/{campana}/cerrar', [CampanaController::class, 'cerrar']);
         });
     });
 });

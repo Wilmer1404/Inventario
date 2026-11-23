@@ -4,9 +4,11 @@ namespace Tests\Feature;
 
 use App\Models\Bien;
 use App\Models\CampanaInventario;
+use App\Models\HistorialMovimiento;
 use App\Models\Oficina;
 use App\Models\Trabajador;
 use App\Models\User;
+use App\Models\VerificacionInventario;
 use Database\Seeders\MarconaSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -940,6 +942,336 @@ class ApiV1Test extends TestCase
                 ]);
             $resKit->assertStatus(422);
         }
+    }
+
+    public function test_admin_puede_gestionar_usuarios_y_ciclo_de_vida(): void
+    {
+        $admin = User::where('dni', '10000001')->first();
+
+        // 1. Admin crea un inventariador
+        $resCreate = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/usuarios', [
+                'name' => 'Pedro Operador',
+                'dni' => '87654321',
+                'email' => 'pedro@marcona.gob.pe',
+                'rol' => 'INVENTARIADOR',
+                'password' => 'secret1234',
+                'password_confirmation' => 'secret1234',
+                'activo' => true,
+            ]);
+
+        $resCreate->assertStatus(201)
+            ->assertJson([
+                'success' => true,
+                'data' => [
+                    'dni' => '87654321',
+                    'rol' => 'INVENTARIADOR',
+                    'activo' => true,
+                ],
+            ]);
+
+        $nuevoUsuarioId = $resCreate->json('data.id');
+
+        // 2. Admin edita el usuario
+        $resUpdate = $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/usuarios/{$nuevoUsuarioId}", [
+                'name' => 'Pedro Operador Editado',
+                'dni' => '87654321',
+                'email' => 'pedro.editado@marcona.gob.pe',
+                'rol' => 'INVENTARIADOR',
+            ]);
+
+        $resUpdate->assertStatus(200)
+            ->assertJson([
+                'success' => true,
+                'data' => [
+                    'name' => 'Pedro Operador Editado',
+                    'email' => 'pedro.editado@marcona.gob.pe',
+                ],
+            ]);
+
+        // 3. Admin restablece contraseña
+        $resPass = $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/usuarios/{$nuevoUsuarioId}/password", [
+                'password' => 'nueva_clave_99',
+                'password_confirmation' => 'nueva_clave_99',
+            ]);
+
+        $resPass->assertStatus(200);
+
+        // 4. Usuario puede iniciar sesión con nueva contraseña
+        $resLogin = $this->postJson('/api/v1/auth/login', [
+            'login' => '87654321',
+            'password' => 'nueva_clave_99',
+        ]);
+
+        $resLogin->assertStatus(200);
+        $userToken = $resLogin->json('data.token');
+        $this->assertNotEmpty($userToken);
+
+        // 5. Admin lista usuarios con ?per_page=10
+        $resList = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/usuarios?per_page=10');
+
+        $resList->assertStatus(200)
+            ->assertJsonStructure([
+                'success',
+                'data' => [
+                    'items',
+                    'meta' => ['current_page', 'last_page', 'per_page', 'total'],
+                ],
+            ]);
+
+        // 6. Admin desactiva al usuario
+        $resEstado = $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/usuarios/{$nuevoUsuarioId}/estado", [
+                'activo' => false,
+            ]);
+
+        $resEstado->assertStatus(200)
+            ->assertJson([
+                'success' => true,
+                'data' => [
+                    'activo' => false,
+                ],
+            ]);
+
+        // 7. El login de usuario desactivado es rechazado con 403
+        $resLoginInactivo = $this->postJson('/api/v1/auth/login', [
+            'login' => '87654321',
+            'password' => 'nueva_clave_99',
+        ]);
+
+        $resLoginInactivo->assertStatus(403)
+            ->assertJson([
+                'success' => false,
+                'message' => 'Tu cuenta ha sido desactivada. Contacta al Administrador de Control Patrimonial.',
+            ]);
+    }
+
+    public function test_candados_de_autoproteccion_del_admin(): void
+    {
+        $admin = User::where('dni', '10000001')->first();
+
+        // Admin intenta desactivarse a sí mismo -> 422
+        $resDesactivar = $this->actingAs($admin, 'sanctum')
+            ->patchJson("/api/v1/usuarios/{$admin->id}/estado", [
+                'activo' => false,
+            ]);
+
+        $resDesactivar->assertStatus(422)
+            ->assertJson([
+                'success' => false,
+                'message' => 'No puedes desactivar tu propia cuenta.',
+            ]);
+
+        // Admin intenta quitarse el rol ADMIN -> 422
+        $resQuitarRol = $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/usuarios/{$admin->id}", [
+                'name' => $admin->name,
+                'dni' => $admin->dni,
+                'email' => $admin->email,
+                'rol' => 'INVENTARIADOR',
+            ]);
+
+        $resQuitarRol->assertStatus(422)
+            ->assertJson([
+                'success' => false,
+                'message' => 'No puedes quitarte el rol de Administrador a tu propia cuenta.',
+            ]);
+    }
+
+    public function test_matriz_de_permisos_de_inventariador(): void
+    {
+        $inventariador = User::create([
+            'name' => 'Luis Campo',
+            'dni' => '99887766',
+            'email' => 'luis.campo@marcona.gob.pe',
+            'rol' => 'INVENTARIADOR',
+            'password' => 'password123',
+            'activo' => true,
+        ]);
+
+        $oficina = Oficina::first();
+        $bien = Bien::where('estado_registro', 'ACTIVO')->first();
+        $campana = CampanaInventario::first();
+
+        // 1. Operaciones permitidas a INVENTARIADOR (200 o 201)
+        $this->actingAs($inventariador, 'sanctum')
+            ->getJson('/api/v1/campanas/activa')
+            ->assertStatus(200);
+
+        $this->actingAs($inventariador, 'sanctum')
+            ->getJson('/api/v1/bienes')
+            ->assertStatus(200);
+
+        $this->actingAs($inventariador, 'sanctum')
+            ->postJson('/api/v1/bienes', [
+                'codigo_patrimonial' => 'TEST-INV-001',
+                'codigo_qr' => 'MDM-2026-9999',
+                'nombre' => 'Mouse USB de Campo',
+                'marca' => 'Genérica',
+                'modelo' => 'Óptico USB',
+                'categoria' => 'ACCESORIO',
+                'estado_conservacion' => 'BUENO',
+                'oficina_id' => $oficina->id,
+            ])
+            ->assertStatus(201);
+
+        $this->actingAs($inventariador, 'sanctum')
+            ->getJson('/api/v1/reportes/inventario-general')
+            ->assertStatus(200);
+
+        // 2. Operaciones EXCLUSIVAS de ADMIN -> INVENTARIADOR recibe 403
+        $this->actingAs($inventariador, 'sanctum')
+            ->getJson('/api/v1/usuarios')
+            ->assertStatus(403);
+
+        $this->actingAs($inventariador, 'sanctum')
+            ->postJson('/api/v1/qr/generar-lote', [
+                'prefijo' => 'MDM',
+                'anio' => 2026,
+                'cantidad' => 10,
+            ])
+            ->assertStatus(403);
+
+        $this->actingAs($inventariador, 'sanctum')
+            ->postJson('/api/v1/oficinas', [
+                'nombre' => 'Nueva Oficina Denegada',
+                'sigla' => 'NOD',
+                'codigo' => 'OF-NOD-99',
+            ])
+            ->assertStatus(403);
+
+        $this->actingAs($inventariador, 'sanctum')
+            ->postJson('/api/v1/trabajadores', [
+                'nombre_completo' => 'Trabajador Denegado',
+                'dni' => '11223344',
+                'cargo' => 'Asistente',
+                'oficina_id' => $oficina->id,
+            ])
+            ->assertStatus(403);
+
+        if ($bien) {
+            $this->actingAs($inventariador, 'sanctum')
+                ->patchJson("/api/v1/bienes/{$bien->id}/baja", [
+                    'motivo_baja' => 'Intento de baja por inventariador',
+                ])
+                ->assertStatus(403);
+
+            $this->actingAs($inventariador, 'sanctum')
+                ->deleteJson("/api/v1/bienes/{$bien->id}")
+                ->assertStatus(403);
+        }
+
+        $this->actingAs($inventariador, 'sanctum')
+            ->postJson('/api/v1/campanas', [
+                'nombre' => 'Campaña no autorizada',
+                'anio' => 2026,
+                'fecha_inicio' => '2026-01-01',
+            ])
+            ->assertStatus(403);
+
+        if ($campana) {
+            $this->actingAs($inventariador, 'sanctum')
+                ->patchJson("/api/v1/campanas/{$campana->id}/cerrar")
+                ->assertStatus(403);
+        }
+    }
+
+    public function test_registro_de_bien_con_marca_y_modelo_nulos_o_vacios(): void
+    {
+        $admin = User::first() ?? User::factory()->create(['rol' => 'ADMIN', 'activo' => true]);
+        $oficina = Oficina::first() ?? Oficina::create(['nombre' => 'Almacén Central', 'codigo' => 'ALM-01', 'sigla' => 'ALM']);
+
+        $response = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/bienes', [
+                'codigo_qr' => 'MARCONA-MOB-001',
+                'nombre' => 'Silla Ergonómica Giratoria',
+                'categoria' => 'Mobiliario',
+                'marca' => null,
+                'modelo' => '',
+                'oficina_id' => $oficina->id,
+                'estado_conservacion' => 'BUENO',
+            ]);
+
+        $response->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.codigo_qr', 'MARCONA-MOB-001')
+            ->assertJsonPath('data.nombre', 'Silla Ergonómica Giratoria');
+
+        $this->assertDatabaseHas('bienes', [
+            'codigo_qr' => 'MARCONA-MOB-001',
+            'marca' => null,
+        ]);
+    }
+
+    public function test_eliminar_fisicamente_bien_con_historial_o_verificaciones_retorna_422(): void
+    {
+        $admin = User::first() ?? User::factory()->create(['rol' => 'ADMIN', 'activo' => true]);
+        $oficina = Oficina::first() ?? Oficina::create(['nombre' => 'Almacén Central', 'codigo' => 'ALM-01', 'sigla' => 'ALM']);
+        $campana = CampanaInventario::first() ?? CampanaInventario::create([
+            'nombre' => 'Campaña Anual 2026',
+            'anio' => 2026,
+            'fecha_inicio' => '2026-01-01',
+            'fecha_fin' => '2026-12-31',
+            'estado' => 'ACTIVA',
+        ]);
+
+        $bien = Bien::create([
+            'codigo_qr' => 'MARCONA-HIST-001',
+            'nombre' => 'Escritorio Gerencial de Madera',
+            'categoria' => 'Mobiliario',
+            'marca' => null,
+            'modelo' => null,
+            'oficina_id' => $oficina->id,
+            'estado_conservacion' => 'BUENO',
+        ]);
+
+        // Registrar una verificación
+        VerificacionInventario::create([
+            'campana_id' => $campana->id,
+            'bien_id' => $bien->id,
+            'user_id' => $admin->id,
+            'estado_verificado' => 'CONFORME',
+            'fecha_verificacion' => now(),
+        ]);
+
+        // Intento de eliminación física por Admin
+        $response = $this->actingAs($admin, 'sanctum')
+            ->deleteJson("/api/v1/bienes/{$bien->id}");
+
+        $response->assertStatus(422)
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'No se puede eliminar físicamente este bien porque posee historial o verificaciones de inventario. Utilice la opción Dar de baja.');
+
+        // Verificar que el bien y la verificación siguen existiendo en BD
+        $this->assertDatabaseHas('bienes', ['id' => $bien->id]);
+        $this->assertDatabaseHas('verificaciones_inventario', ['bien_id' => $bien->id]);
+    }
+
+    public function test_eliminar_fisicamente_bien_sin_historial_ni_verificaciones_elimina_correctamente(): void
+    {
+        $admin = User::first() ?? User::factory()->create(['rol' => 'ADMIN', 'activo' => true]);
+        $oficina = Oficina::first() ?? Oficina::create(['nombre' => 'Almacén Central', 'codigo' => 'ALM-01', 'sigla' => 'ALM']);
+
+        $bien = Bien::create([
+            'codigo_qr' => 'MARCONA-DEL-001',
+            'nombre' => 'Mueble Temporal Erróneo',
+            'categoria' => 'Mobiliario',
+            'marca' => null,
+            'modelo' => null,
+            'oficina_id' => $oficina->id,
+            'estado_conservacion' => 'BUENO',
+        ]);
+
+        $response = $this->actingAs($admin, 'sanctum')
+            ->deleteJson("/api/v1/bienes/{$bien->id}");
+
+        $response->assertStatus(200)
+            ->assertJsonPath('success', true);
+
+        $this->assertDatabaseMissing('bienes', ['id' => $bien->id]);
     }
 }
 

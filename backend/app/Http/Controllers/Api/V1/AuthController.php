@@ -36,7 +36,7 @@ class AuthController extends Controller
         }
 
         if (! $user->activo) {
-            return $this->errorResponse('El usuario se encuentra inactivo. Comuníquese con Administración.', 403);
+            return $this->errorResponse('Tu cuenta ha sido desactivada. Contacta al Administrador de Control Patrimonial.', 403);
         }
 
         // Crear token de acceso personal Sanctum

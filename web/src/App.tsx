@@ -9,6 +9,7 @@ import { GeneradorQrPage } from './pages/GeneradorQrPage';
 import { OficinasTrabajadoresPage } from './pages/OficinasTrabajadoresPage';
 import { KitsPage } from './pages/KitsPage';
 import { CampanasReportesPage } from './pages/CampanasReportesPage';
+import { UsuariosPage } from './pages/UsuariosPage';
 
 const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
   const { user, loading } = useAuth();
@@ -26,6 +27,17 @@ const ProtectedRoute = ({ children }: { children: React.ReactNode }) => {
 
   if (!user) {
     return <Navigate to="/login" replace />;
+  }
+
+  return <>{children}</>;
+};
+
+const AdminOnlyRoute = ({ children }: { children: React.ReactNode }) => {
+  const { user, isAdmin, loading } = useAuth();
+
+  if (loading) return null;
+  if (!user || !isAdmin) {
+    return <Navigate to="/" replace />;
   }
 
   return <>{children}</>;
@@ -65,10 +77,25 @@ export function App() {
           >
             <Route index element={<DashboardPage />} />
             <Route path="bienes" element={<BienesPage />} />
-            <Route path="generador-qr" element={<GeneradorQrPage />} />
+            <Route
+              path="generador-qr"
+              element={
+                <AdminOnlyRoute>
+                  <GeneradorQrPage />
+                </AdminOnlyRoute>
+              }
+            />
             <Route path="oficinas-trabajadores" element={<OficinasTrabajadoresPage />} />
             <Route path="kits" element={<KitsPage />} />
             <Route path="campanas-reportes" element={<CampanasReportesPage />} />
+            <Route
+              path="usuarios"
+              element={
+                <AdminOnlyRoute>
+                  <UsuariosPage />
+                </AdminOnlyRoute>
+              }
+            />
           </Route>
 
           {/* Fallback */}

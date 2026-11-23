@@ -6,6 +6,7 @@ interface AuthContextType {
   user: User | null;
   token: string | null;
   loading: boolean;
+  isAdmin: boolean;
   login: (login: string, password: string, remember?: boolean) => Promise<{ success: boolean; message?: string }>;
   logout: () => Promise<void>;
   updateUser: (user: User) => void;
@@ -106,8 +107,10 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     localStorage.setItem(USER_KEY, JSON.stringify(updatedUser));
   };
 
+  const isAdmin = user?.rol?.toUpperCase() === 'ADMIN';
+
   return (
-    <AuthContext.Provider value={{ user, token, loading, login, logout, updateUser }}>
+    <AuthContext.Provider value={{ user, token, loading, isAdmin, login, logout, updateUser }}>
       {children}
     </AuthContext.Provider>
   );
