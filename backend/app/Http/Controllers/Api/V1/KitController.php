@@ -40,7 +40,7 @@ class KitController extends Controller
         return $this->successResponse(
             $resultado,
             "Se vincularon exitosamente {$resultado['total_vinculados']} bienes al trabajador."
-        );
+        )->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
     /**
@@ -56,7 +56,7 @@ class KitController extends Controller
 
         $bienes = Bien::where('trabajador_id', $trabajador_id)
             ->where('estado_registro', 'ACTIVO')
-            ->with('oficina')
+            ->with(['oficina:id,codigo,nombre,sigla', 'trabajador:id,dni,nombre_completo,cargo,oficina_id'])
             ->get();
 
         return $this->successResponse([
@@ -69,6 +69,7 @@ class KitController extends Controller
             ],
             'total_bienes' => $bienes->count(),
             'bienes' => BienResource::collection($bienes),
-        ], 'Kit de bienes del trabajador obtenido exitosamente.');
+        ], 'Kit de bienes del trabajador obtenido exitosamente.')
+        ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 }

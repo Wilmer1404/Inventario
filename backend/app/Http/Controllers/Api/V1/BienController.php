@@ -142,7 +142,8 @@ class BienController extends Controller
             'items' => BienResource::collection($bienes),
             'pagination' => $paginationData,
             'meta' => $paginationData,
-        ], 'Listado de bienes obtenido.');
+        ], 'Listado de bienes obtenido.')
+        ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
     /**
@@ -166,7 +167,8 @@ class BienController extends Controller
 
         $this->hydrateBienDetalle($bien);
 
-        return $this->successResponse(new BienResource($bien), 'Bien patrimonial localizado exitosamente.');
+        return $this->successResponse(new BienResource($bien), 'Bien patrimonial localizado exitosamente.')
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
     /**
@@ -227,7 +229,8 @@ class BienController extends Controller
     {
         $this->hydrateBienDetalle($bien);
 
-        return $this->successResponse(new BienResource($bien), 'Detalle del bien recuperado.');
+        return $this->successResponse(new BienResource($bien), 'Detalle del bien recuperado.')
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
     /**

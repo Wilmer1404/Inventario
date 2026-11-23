@@ -75,7 +75,8 @@ class TrabajadorController extends Controller
                     'from' => $paginated->firstItem() ?? 0,
                     'to' => $paginated->lastItem() ?? 0,
                 ],
-            ], 'Listado de trabajadores recuperado exitosamente.');
+            ], 'Listado de trabajadores recuperado exitosamente.')
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
         }
 
         $trabajadores = $query->orderBy('nombre_completo', 'asc')->get();
@@ -83,7 +84,7 @@ class TrabajadorController extends Controller
         return $this->successResponse(
             TrabajadorResource::collection($trabajadores),
             'Listado de trabajadores recuperado exitosamente.'
-        );
+        )->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
     /**

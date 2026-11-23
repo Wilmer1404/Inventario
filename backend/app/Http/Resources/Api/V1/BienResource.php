@@ -135,6 +135,7 @@ class BienResource extends JsonResource
             }),
             'foto_url' => $this->formatFotoUrl($this->foto_url),
             'observaciones' => $this->observaciones,
+            'oficina_id' => $this->oficina_id,
             'oficina' => $this->whenLoaded('oficina', function () {
                 return $this->oficina ? [
                     'id' => $this->oficina->id,
@@ -143,6 +144,7 @@ class BienResource extends JsonResource
                     'sigla' => $this->oficina->sigla,
                 ] : null;
             }),
+            'trabajador_id' => $this->trabajador_id,
             'trabajador' => $this->whenLoaded('trabajador', function () {
                 return $this->trabajador ? [
                     'id' => $this->trabajador->id,

@@ -121,6 +121,7 @@ export const BienesPage: React.FC = () => {
         page: currentPage,
         per_page: 10,
         estado_registro: selectedEstadoRegistro,
+        _t: Date.now(),
       };
 
       if (debouncedSearch.trim()) params.search = debouncedSearch.trim();

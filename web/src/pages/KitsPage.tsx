@@ -25,24 +25,28 @@ export const KitsPage: React.FC = () => {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const reloadData = async () => {
+    try {
+      const [trabRes, bienRes] = await Promise.all([
+        apiClient.get<ApiResponse<Trabajador[]>>('/trabajadores', { params: { _t: Date.now() } }),
+        apiClient.get<ApiResponse<{ items: Bien[] }>>('/bienes', { params: { per_page: 100, _t: Date.now() } }),
+      ]);
+      if (trabRes.data.success) {
+        setTrabajadores(trabRes.data.data);
+        if (trabRes.data.data.length > 0) {
+          setSelectedTrabajadorId((prev) => (prev ? prev : trabRes.data.data[0].id));
+        }
+      }
+      if (bienRes.data.success && bienRes.data.data?.items) {
+        setAvailableBienes(bienRes.data.data.items);
+      }
+    } catch {
+      // Manejo silencioso
+    }
+  };
+
   useEffect(() => {
-    // Cargar trabajadores y bienes disponibles
-    Promise.all([
-      apiClient.get<ApiResponse<Trabajador[]>>('/trabajadores'),
-      apiClient.get<ApiResponse<{ items: Bien[] }>>('/bienes', { params: { per_page: 100 } }),
-    ])
-      .then(([trabRes, bienRes]) => {
-        if (trabRes.data.success) {
-          setTrabajadores(trabRes.data.data);
-          if (trabRes.data.data.length > 0) {
-            setSelectedTrabajadorId(trabRes.data.data[0].id);
-          }
-        }
-        if (bienRes.data.success && bienRes.data.data?.items) {
-          setAvailableBienes(bienRes.data.data.items);
-        }
-      })
-      .catch(() => {});
+    reloadData();
   }, []);
 
   const selectedTrabajador = trabajadores.find((t) => t.id === Number(selectedTrabajadorId));
@@ -85,6 +89,7 @@ export const KitsPage: React.FC = () => {
           `¡Vinculación Exitosa! Se asignaron ${sessionBienes.length} bienes al funcionario ${selectedTrabajador?.nombre_completo}.`
         );
         setSessionBienes([]);
+        await reloadData();
       }
     } catch (err: any) {
       setErrorMessage(err.response?.data?.message || 'Error al guardar la vinculación del kit.');
@@ -203,6 +208,20 @@ export const KitsPage: React.FC = () => {
                           <span className="text-[10px] text-slate-400 truncate">{b.categoria}</span>
                         </div>
                         <p className="font-semibold text-slate-800 truncate">{b.nombre}</p>
+                        <div className="mt-1 flex items-center gap-1.5">
+                          {b.trabajador ? (
+                            <span
+                              className="inline-flex items-center text-[10px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded truncate max-w-xs"
+                              title={`Asignado a: ${b.trabajador.nombre_completo}`}
+                            >
+                              Asignado a: <strong className="ml-1 font-semibold">{b.trabajador.nombre_completo}</strong>
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center text-[10px] font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                              Libre / Sin custodio
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       <button

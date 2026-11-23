@@ -25,7 +25,7 @@ import {
 import apiClient from '../../src/services/apiClient';
 import { CampanaInventario } from '../../src/types';
 import { MARCONA_COLORS } from '../../src/theme/styles';
-import { dataCache, CACHE_KEYS } from '../../src/store/dataCache';
+import { dataCache, CACHE_KEYS, clearAllCache } from '../../src/store/dataCache';
 
 export default function EscanearScreen() {
   const router = useRouter();
@@ -75,9 +75,14 @@ export default function EscanearScreen() {
       if (mode === 'consulta') {
         // Modo Consulta / Registro
         try {
-          const res = await apiClient.get(`/bienes/qr/${encodeURIComponent(code)}`);
+          const res = await apiClient.get(`/bienes/qr/${encodeURIComponent(code)}`, {
+            params: { _t: Date.now() },
+          });
           if (res.data.success) {
-            router.push(`/bien/${encodeURIComponent(code)}`);
+            router.push({
+              pathname: `/bien/${encodeURIComponent(code)}`,
+              params: { _t: Date.now().toString() },
+            });
           }
         } catch (err: any) {
           if (err.response?.status === 404) {
@@ -92,7 +97,9 @@ export default function EscanearScreen() {
       } else {
         // Modo Inventario Rápido
         try {
-          const bienRes = await apiClient.get(`/bienes/qr/${encodeURIComponent(code)}`);
+          const bienRes = await apiClient.get(`/bienes/qr/${encodeURIComponent(code)}`, {
+            params: { _t: Date.now() },
+          });
           if (bienRes.data.success) {
             const bien = bienRes.data.data;
 
@@ -112,12 +119,13 @@ export default function EscanearScreen() {
               observacion: 'Verificación en modo escaneo rápido',
             });
 
-            await Promise.all([
-              dataCache.invalidate(CACHE_KEYS.DASHBOARD),
-              dataCache.invalidate(CACHE_KEYS.BIENES),
-            ]);
+            await clearAllCache();
 
-            setSuccessBanner(`¡Bien ${code} verificado con éxito!`);
+            const custodioTxt = bien.trabajador?.nombre_completo
+              ? ` · Custodio: ${bien.trabajador.nombre_completo}`
+              : ' · Sin custodio';
+
+            setSuccessBanner(`¡Bien ${code} verificado con éxito!${custodioTxt}`);
             setTimeout(() => setSuccessBanner(null), 2500);
           }
         } catch (err: any) {

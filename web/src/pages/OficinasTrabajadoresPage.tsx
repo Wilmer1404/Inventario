@@ -233,6 +233,7 @@ export const OficinasTrabajadoresPage: React.FC = () => {
         page,
         per_page: 10,
         estado: estado !== undefined ? estado : filterEstadoTrabajador,
+        _t: Date.now(),
       };
       const s = search !== undefined ? search : searchTrabajador;
       const o = ofId !== undefined ? ofId : filterOficina;
@@ -322,9 +323,17 @@ export const OficinasTrabajadoresPage: React.FC = () => {
     setSelectedTrabajador(t);
     try {
       setLoadingKit(true);
-      const res = await apiClient.get<ApiResponse<{ bienes: Bien[] }>>(`/kits/trabajador/${t.id}`);
+      const res = await apiClient.get<ApiResponse<{ bienes: Bien[] } | Bien[]>>(`/kits/trabajador/${t.id}`, {
+        params: { _t: Date.now() },
+      });
       if (res.data.success && res.data.data) {
-        setTrabajadorBienes(res.data.data.bienes || []);
+        const rawData: any = res.data.data;
+        const bienesArray = Array.isArray(rawData)
+          ? rawData
+          : Array.isArray(rawData.bienes)
+          ? rawData.bienes
+          : [];
+        setTrabajadorBienes(bienesArray);
       }
     } catch {
       setTrabajadorBienes([]);

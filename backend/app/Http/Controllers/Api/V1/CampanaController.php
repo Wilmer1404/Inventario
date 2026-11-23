@@ -305,8 +305,9 @@ class CampanaController extends Controller
             ]
         );
 
-        $verificacion->load('bien.oficina');
+        $verificacion->load(['bien.oficina', 'bien.trabajador']);
 
-        return $this->successResponse($verificacion, 'Verificación registrada exitosamente.', 201);
+        return $this->successResponse($verificacion, 'Verificación registrada exitosamente.', 201)
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 }

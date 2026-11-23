@@ -35,7 +35,7 @@ import apiClient from '../../src/services/apiClient';
 import { BienThumbnail } from '../../src/components/BienThumbnail';
 import { Bien, Trabajador } from '../../src/types';
 import { MARCONA_COLORS } from '../../src/theme/styles';
-import { dataCache, CACHE_KEYS, DEFAULT_TTLS } from '../../src/store/dataCache';
+import { dataCache, CACHE_KEYS, DEFAULT_TTLS, clearAllCache } from '../../src/store/dataCache';
 
 interface SessionBienItem {
   id: number;
@@ -158,7 +158,9 @@ export default function VincularScreen() {
 
     // 2. Si no está en la lista: consultar GET /api/v1/bienes/qr/${encodeURIComponent(code)}
     try {
-      const res = await apiClient.get(`/bienes/qr/${encodeURIComponent(code)}`);
+      const res = await apiClient.get(`/bienes/qr/${encodeURIComponent(code)}`, {
+        params: { _t: Date.now() },
+      });
       if (res.data.success && res.data.data) {
         const b: Bien = res.data.data;
 
@@ -291,28 +293,44 @@ export default function VincularScreen() {
     loadTrabajadoresFresh(workerSearch);
   };
 
-  const handleSelectWorker = async (w: Trabajador) => {
-    setTrabajador(w);
-    setWorkerModalVisible(false);
-
+  const loadTrabajadorKit = useCallback(async (trabajadorId: number) => {
     try {
-      const res = await apiClient.get(`/kits/trabajador/${w.id}`);
-      if (res.data.success && res.data.data.bienes) {
-        setBienesSession(
-          res.data.data.bienes.map((b: Bien) => ({
-            id: b.id,
-            codigo_qr: b.codigo_qr,
-            nombre: b.nombre,
-            categoria: b.categoria,
-            foto_url: b.foto_url,
-          }))
-        );
+      const res = await apiClient.get(`/kits/trabajador/${trabajadorId}`, {
+        params: { _t: Date.now() },
+      });
+      if (res.data.success && res.data.data?.bienes) {
+        const rawBienes = res.data.data.bienes;
+        const mapped: SessionBienItem[] = (Array.isArray(rawBienes) ? rawBienes : []).map((b: Bien) => ({
+          id: b.id,
+          codigo_qr: b.codigo_qr,
+          nombre: b.nombre,
+          categoria: b.categoria,
+          foto_url: b.foto_url,
+        }));
+        setBienesSession(mapped);
+        bienesSessionRef.current = mapped;
       } else {
         setBienesSession([]);
+        bienesSessionRef.current = [];
       }
     } catch {
       setBienesSession([]);
+      bienesSessionRef.current = [];
     }
+  }, []);
+
+  const prevTrabajadorIdRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (trabajador?.id && trabajador.id !== prevTrabajadorIdRef.current) {
+      prevTrabajadorIdRef.current = trabajador.id;
+      loadTrabajadorKit(trabajador.id);
+    }
+  }, [trabajador?.id, loadTrabajadorKit]);
+
+  const handleSelectWorker = async (w: Trabajador) => {
+    setTrabajador(w);
+    setWorkerModalVisible(false);
+    await loadTrabajadorKit(w.id);
   };
 
   const handleAddBienByQr = async () => {
@@ -329,7 +347,9 @@ export default function VincularScreen() {
 
     try {
       setLoadingAdd(true);
-      const res = await apiClient.get(`/bienes/qr/${encodeURIComponent(code)}`);
+      const res = await apiClient.get(`/bienes/qr/${encodeURIComponent(code)}`, {
+        params: { _t: Date.now() },
+      });
       if (res.data.success) {
         const b = res.data.data;
 
@@ -410,16 +430,26 @@ export default function VincularScreen() {
       });
 
       if (res.data.success) {
-        // Invalidar cachés afectados
-        await Promise.all([
-          dataCache.invalidate(CACHE_KEYS.DASHBOARD),
-          dataCache.invalidate(CACHE_KEYS.BIENES),
-          dataCache.invalidate(CACHE_KEYS.TRABAJADORES),
-        ]);
+        const total = bienesSession.length;
+
+        // Limpiar sesión local del kit
+        setBienesSession([]);
+        bienesSessionRef.current = [];
+
+        // Limpiar completamente toda la caché local (memoria y AsyncStorage)
+        await clearAllCache();
+
+        // Recargar lista fresca de trabajadores para actualizar contadores
+        await loadTrabajadoresFresh();
+
+        // Recargar el kit fresco del trabajador asignado
+        if (trabajador?.id) {
+          await loadTrabajadorKit(trabajador.id);
+        }
 
         Alert.alert(
           '¡Vinculación Exitosa!',
-          `Se vincularon ${bienesSession.length} bienes al funcionario ${trabajador.nombre_completo}.`
+          `Se vincularon ${total} bienes al funcionario ${trabajador.nombre_completo}.`
         );
       }
     } catch (e: any) {

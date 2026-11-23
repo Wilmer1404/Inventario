@@ -47,8 +47,8 @@ export default function FichaBienScreen() {
     try {
       setLoading(true);
       const [bienRes, campanaRes] = await Promise.all([
-        apiClient.get(`/bienes/qr/${encodeURIComponent(qr)}`),
-        apiClient.get('/campanas/activa').catch(() => ({ data: { success: false, data: null } })),
+        apiClient.get(`/bienes/qr/${encodeURIComponent(qr)}`, { params: { _t: Date.now() } }),
+        apiClient.get('/campanas/activa', { params: { _t: Date.now() } }).catch(() => ({ data: { success: false, data: null } })),
       ]);
 
       if (bienRes.data.success) {
@@ -444,7 +444,7 @@ export default function FichaBienScreen() {
             <Text style={styles.specLabel}>Responsable</Text>
             <Text style={styles.specValue}>
               {bien.trabajador
-                ? `${bien.trabajador.nombre_completo} — DNI ${bien.trabajador.dni}`
+                ? `${bien.trabajador.nombre_completo}${bien.trabajador.cargo ? ` (${bien.trabajador.cargo})` : ''} — DNI ${bien.trabajador.dni}`
                 : 'Sin custodio asignado'}
             </Text>
           </View>

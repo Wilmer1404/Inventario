@@ -1273,6 +1273,75 @@ class ApiV1Test extends TestCase
 
         $this->assertDatabaseMissing('bienes', ['id' => $bien->id]);
     }
+
+    public function test_vincular_kit_and_verify_kit_trabajador_counts_and_show_by_qr(): void
+    {
+        $user = User::where('dni', '10000001')->first();
+        $oficina = Oficina::first();
+        $trabajador = Trabajador::create([
+            'dni' => '77665544',
+            'nombre_completo' => 'Wilmer Test Responsable',
+            'cargo' => 'Analista de Patrimonio',
+            'oficina_id' => $oficina->id,
+            'activo' => true,
+        ]);
+        $bienes = Bien::where('estado_registro', 'ACTIVO')->take(2)->get();
+        $this->assertCount(2, $bienes);
+
+        $bien1 = $bienes[0];
+        $bien2 = $bienes[1];
+
+        // 1. Vincular kit de 2 bienes vía POST /api/v1/kits/vincular
+        $vincularRes = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/v1/kits/vincular', [
+                'trabajador_id' => $trabajador->id,
+                'oficina_id' => $trabajador->oficina_id,
+                'bienes_ids' => [$bien1->id, $bien2->id],
+                'motivo' => 'Asignación de Kit Completo',
+            ]);
+
+        $vincularRes->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.total_vinculados', 2);
+
+        // 2. GET /api/v1/kits/trabajador/{id} devuelve los 2 bienes bajo data.bienes
+        $kitRes = $this->actingAs($user, 'sanctum')
+            ->getJson("/api/v1/kits/trabajador/{$trabajador->id}");
+
+        $kitRes->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.total_bienes', 2)
+            ->assertJsonCount(2, 'data.bienes');
+
+        $bienesKit = $kitRes->json('data.bienes');
+        $this->assertEquals($trabajador->id, $bienesKit[0]['trabajador_id']);
+        $this->assertEquals($trabajador->nombre_completo, $bienesKit[0]['trabajador']['nombre_completo']);
+
+        // 3. GET /api/v1/trabajadores devuelve bienes_count: 2 para ese trabajador
+        $trabRes = $this->actingAs($user, 'sanctum')
+            ->getJson('/api/v1/trabajadores?per_page=100');
+
+        $trabRes->assertStatus(200)
+            ->assertJsonPath('success', true);
+
+        $trabajadoresList = $trabRes->json('data.items') ?? $trabRes->json('data');
+        $matchedWorker = collect($trabajadoresList)->firstWhere('id', $trabajador->id);
+        $this->assertNotNull($matchedWorker);
+        $this->assertEquals(2, $matchedWorker['bienes_count']);
+
+        // 4. GET /api/v1/bienes/qr/{codigo_qr} devuelve trabajador.nombre_completo y otros_bienes_vinculados
+        $qrRes = $this->actingAs($user, 'sanctum')
+            ->getJson("/api/v1/bienes/qr/{$bien1->codigo_qr}");
+
+        $qrRes->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.trabajador.nombre_completo', $trabajador->nombre_completo)
+            ->assertJsonPath('data.trabajador_id', $trabajador->id);
+
+        $otrosVinculados = $qrRes->json('data.otros_bienes_vinculados');
+        $this->assertNotEmpty($otrosVinculados);
+        $this->assertEquals($bien2->codigo_qr, $otrosVinculados[0]['codigo_qr']);
+    }
 }
 
 
