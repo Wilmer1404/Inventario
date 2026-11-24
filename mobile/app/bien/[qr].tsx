@@ -512,37 +512,69 @@ export default function FichaBienScreen() {
         )}
       </ScrollView>
 
-      {/* Modal a Pantalla Completa para Ver Foto Ampliada */}
+      {/* Modal Centrado para Ver Foto Ampliada */}
       <Modal
         visible={enlargedPhoto}
-        transparent={false}
+        transparent
         animationType="fade"
+        statusBarTranslucent
         onRequestClose={() => setEnlargedPhoto(false)}
       >
-        <SafeAreaView style={styles.enlargedModalContainer} edges={['top', 'bottom']}>
-          <View style={styles.enlargedHeader}>
-            <Text style={styles.enlargedTitle} numberOfLines={1}>
-              {bien.nombre}
-            </Text>
-            <TouchableOpacity
-              style={styles.enlargedCloseBtn}
-              onPress={() => setEnlargedPhoto(false)}
-              activeOpacity={0.7}
-            >
-              <X size={20} color={MARCONA_COLORS.white} />
-            </TouchableOpacity>
-          </View>
-          <View style={styles.enlargedBody}>
-            {bien.foto_url && (
-              <Image
-                source={{ uri: bien.foto_url }}
-                style={styles.enlargedImage}
-                contentFit="contain"
-                transition={200}
-              />
-            )}
-          </View>
-        </SafeAreaView>
+        <TouchableOpacity
+          style={styles.photoBackdrop}
+          activeOpacity={1}
+          onPress={() => setEnlargedPhoto(false)}
+        >
+          <TouchableOpacity
+            style={styles.photoCardModal}
+            activeOpacity={1}
+            onPress={(e) => e.stopPropagation()}
+          >
+            {/* Cabecera interna */}
+            <View style={styles.photoCardHeader}>
+              <View style={styles.photoCardTitleContainer}>
+                <Text style={styles.photoCardTitle}>Foto del bien</Text>
+                {bien.codigo_qr ? (
+                  <Text style={styles.photoCardSubtitle} numberOfLines={1}>
+                    {bien.codigo_qr} · {bien.nombre}
+                  </Text>
+                ) : null}
+              </View>
+
+              <TouchableOpacity
+                style={styles.photoCardCloseBtn}
+                onPress={() => setEnlargedPhoto(false)}
+                activeOpacity={0.7}
+                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+              >
+                <X size={18} color={MARCONA_COLORS.slate600} />
+              </TouchableOpacity>
+            </View>
+
+            {/* Imagen encuadrada */}
+            <View style={styles.photoCardBody}>
+              {bien.foto_url && (
+                <Image
+                  source={{ uri: bien.foto_url }}
+                  style={styles.photoCardImage}
+                  contentFit="contain"
+                  transition={200}
+                />
+              )}
+            </View>
+
+            {/* Pie con botón de cierre con una mano */}
+            <View style={styles.photoCardFooter}>
+              <TouchableOpacity
+                style={styles.photoCardFooterBtn}
+                onPress={() => setEnlargedPhoto(false)}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.photoCardFooterBtnText}>Cerrar</Text>
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
       </Modal>
     </SafeAreaView>
   );
@@ -963,42 +995,98 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
   },
-  enlargedModalContainer: {
+  photoBackdrop: {
     flex: 1,
-    backgroundColor: '#0F172A',
+    backgroundColor: 'rgba(15, 23, 42, 0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 16,
   },
-  enlargedHeader: {
+  photoCardModal: {
+    width: '90%',
+    maxWidth: 420,
+    backgroundColor: MARCONA_COLORS.white,
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: MARCONA_COLORS.slate200,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 6 },
+        shadowOpacity: 0.25,
+        shadowRadius: 16,
+      },
+      android: {
+        elevation: 8,
+      },
+    }),
+  },
+  photoCardHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#1E293B',
+    borderBottomColor: MARCONA_COLORS.slate100,
   },
-  enlargedTitle: {
-    color: MARCONA_COLORS.white,
-    fontSize: 15,
-    fontWeight: '700',
+  photoCardTitleContainer: {
     flex: 1,
-    marginRight: 12,
+    marginRight: 10,
   },
-  enlargedCloseBtn: {
+  photoCardTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: MARCONA_COLORS.slate900,
+  },
+  photoCardSubtitle: {
+    fontSize: 12,
+    fontWeight: '500',
+    color: MARCONA_COLORS.slate500,
+    marginTop: 2,
+  },
+  photoCardCloseBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#334155',
+    backgroundColor: MARCONA_COLORS.slate100,
+    borderWidth: 1,
+    borderColor: MARCONA_COLORS.slate200,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  enlargedBody: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 8,
-  },
-  enlargedImage: {
+  photoCardBody: {
     width: '100%',
-    height: '100%',
+    backgroundColor: MARCONA_COLORS.slate950,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  photoCardImage: {
+    width: '100%',
+    aspectRatio: 4 / 3,
+    maxHeight: 380,
+  },
+  photoCardFooter: {
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    backgroundColor: MARCONA_COLORS.white,
+    borderTopWidth: 1,
+    borderTopColor: MARCONA_COLORS.slate100,
+    alignItems: 'flex-end',
+  },
+  photoCardFooterBtn: {
+    paddingVertical: 8,
+    paddingHorizontal: 18,
+    borderRadius: 10,
+    backgroundColor: MARCONA_COLORS.slate100,
+    borderWidth: 1,
+    borderColor: MARCONA_COLORS.slate200,
+  },
+  photoCardFooterBtnText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: MARCONA_COLORS.slate700,
   },
 });

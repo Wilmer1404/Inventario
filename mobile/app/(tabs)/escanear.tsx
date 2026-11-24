@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   View,
   Text,
@@ -10,7 +10,7 @@ import {
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter, useLocalSearchParams } from 'expo-router';
+import { useRouter, useLocalSearchParams, useFocusEffect, useIsFocused } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import {
   X,
@@ -30,12 +30,14 @@ import { dataCache, CACHE_KEYS, clearAllCache } from '../../src/store/dataCache'
 export default function EscanearScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ mode?: string }>();
+  const isFocused = useIsFocused();
   const [permission, requestPermission] = useCameraPermissions();
 
   const [mode, setMode] = useState<'consulta' | 'rapido'>(
     params.mode === 'rapido' ? 'rapido' : 'consulta'
   );
   const [torch, setTorch] = useState(false);
+  const [focusMode, setFocusMode] = useState<'on' | 'off'>('on');
   const [lastScannedCode, setLastScannedCode] = useState<string>('MDM-00142');
   const [manualModalVisible, setManualModalVisible] = useState(false);
   const [manualCode, setManualCode] = useState('');
@@ -44,7 +46,28 @@ export default function EscanearScreen() {
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
   const [bajaBanner, setBajaBanner] = useState<string | null>(null);
 
-  const cooldownRef = useRef(false);
+  const processingRef = useRef(false);
+  const lastScannedCodeRef = useRef<string>('');
+  const lastScannedTimeRef = useRef<number>(0);
+  const lastProcessedTimeRef = useRef<number>(0);
+
+  // Al enfocar la pantalla, limpiar candados para escaneo instantáneo
+  useFocusEffect(
+    useCallback(() => {
+      processingRef.current = false;
+      lastScannedCodeRef.current = '';
+      lastScannedTimeRef.current = 0;
+      lastProcessedTimeRef.current = 0;
+      setProcessing(false);
+    }, [])
+  );
+
+  const handleTriggerRefocus = useCallback(() => {
+    setFocusMode('off');
+    setTimeout(() => {
+      setFocusMode('on');
+    }, 150);
+  }, []);
 
   useEffect(() => {
     if (params.mode === 'rapido') {
@@ -63,11 +86,38 @@ export default function EscanearScreen() {
       .catch(() => {});
   }, []);
 
+  const handleBarCodeScanned = ({ data }: { data: string }) => {
+    const code = (data || '').trim();
+    if (!code) return;
+
+    const now = Date.now();
+
+    // 1. Si hay una petición en curso, ignorar
+    if (processingRef.current) return;
+
+    // 2. Si es el MISMO código escaneado recientemente: ignorar por 2.0 segundos
+    if (code.toUpperCase() === lastScannedCodeRef.current.toUpperCase()) {
+      if (now - lastScannedTimeRef.current < 2000) {
+        return;
+      }
+    } else {
+      // 3. Si es un código DIFERENTE: esperar solo 450ms tras terminar la petición anterior
+      if (now - lastProcessedTimeRef.current < 450) {
+        return;
+      }
+    }
+
+    processCode(code);
+  };
+
   const processCode = async (rawCode: string) => {
     const code = rawCode.trim();
-    if (!code || cooldownRef.current || processing) return;
+    if (!code || processingRef.current) return;
 
-    cooldownRef.current = true;
+    const now = Date.now();
+    processingRef.current = true;
+    lastScannedCodeRef.current = code;
+    lastScannedTimeRef.current = now;
     setLastScannedCode(code);
     setProcessing(true);
 
@@ -155,14 +205,9 @@ export default function EscanearScreen() {
       }
     } finally {
       setProcessing(false);
-      setTimeout(() => {
-        cooldownRef.current = false;
-      }, 2000);
+      processingRef.current = false;
+      lastProcessedTimeRef.current = Date.now();
     }
-  };
-
-  const handleBarCodeScanned = ({ data }: { data: string }) => {
-    processCode(data);
   };
 
   const handleManualSubmit = () => {
@@ -178,31 +223,36 @@ export default function EscanearScreen() {
 
   return (
     <View style={styles.container}>
-      {/* Vista de Cámara o Solicitud de Permisos */}
-      {permission?.granted ? (
+      {/* Vista de Cámara montada solo cuando la pantalla está en foco */}
+      {permission?.granted && isFocused ? (
         <CameraView
           style={StyleSheet.absoluteFill}
           facing="back"
+          autofocus={focusMode}
           enableTorch={torch}
           barcodeScannerSettings={{
-            barcodeTypes: ['qr', 'code128', 'code39', 'ean13'],
+            barcodeTypes: ['qr'],
           }}
-          onBarcodeScanned={cooldownRef.current ? undefined : handleBarCodeScanned}
+          onBarcodeScanned={handleBarCodeScanned}
         />
       ) : (
-        <View style={styles.permissionBox}>
-          <Camera size={52} color={MARCONA_COLORS.slate400} />
-          <Text style={styles.permissionTitle}>Permiso de Cámara</Text>
-          <Text style={styles.permissionText}>
-            Se requiere acceso a la cámara para escanear etiquetas QR y códigos de barras de los bienes.
-          </Text>
-          <TouchableOpacity
-            style={styles.permissionBtn}
-            onPress={requestPermission}
-            activeOpacity={0.85}
-          >
-            <Text style={styles.permissionBtnText}>Habilitar Cámara</Text>
-          </TouchableOpacity>
+        <View style={styles.cameraPlaceholder}>
+          {!permission?.granted && (
+            <View style={styles.permissionBox}>
+              <Camera size={52} color={MARCONA_COLORS.slate400} />
+              <Text style={styles.permissionTitle}>Permiso de Cámara</Text>
+              <Text style={styles.permissionText}>
+                Se requiere acceso a la cámara para escanear etiquetas QR de los bienes.
+              </Text>
+              <TouchableOpacity
+                style={styles.permissionBtn}
+                onPress={requestPermission}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.permissionBtnText}>Habilitar Cámara</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </View>
       )}
 
@@ -300,18 +350,24 @@ export default function EscanearScreen() {
         </View>
       )}
 
-      {/* Visor Central */}
+      {/* Visor Central con toque para forzar autoenfoque */}
       <View style={styles.centerContainer} pointerEvents="box-none">
-        <View style={styles.viewfinder}>
-          {/* Esquinas Estilizadas Dorado y Blanco */}
-          <View style={[styles.corner, styles.cornerTL, { borderColor: MARCONA_COLORS.gold }]} />
-          <View style={[styles.corner, styles.cornerTR, { borderColor: MARCONA_COLORS.white }]} />
-          <View style={[styles.corner, styles.cornerBL, { borderColor: MARCONA_COLORS.white }]} />
-          <View style={[styles.corner, styles.cornerBR, { borderColor: MARCONA_COLORS.gold }]} />
+        <TouchableOpacity
+          style={styles.viewfinderTouchable}
+          onPress={handleTriggerRefocus}
+          activeOpacity={0.9}
+        >
+          <View style={styles.viewfinder}>
+            {/* Esquinas Estilizadas Dorado y Blanco */}
+            <View style={[styles.corner, styles.cornerTL, { borderColor: MARCONA_COLORS.gold }]} />
+            <View style={[styles.corner, styles.cornerTR, { borderColor: MARCONA_COLORS.white }]} />
+            <View style={[styles.corner, styles.cornerBL, { borderColor: MARCONA_COLORS.white }]} />
+            <View style={[styles.corner, styles.cornerBR, { borderColor: MARCONA_COLORS.gold }]} />
 
-          {/* Línea Central Dorada */}
-          <View style={styles.scanLine} />
-        </View>
+            {/* Línea Central Dorada */}
+            <View style={styles.scanLine} />
+          </View>
+        </TouchableOpacity>
 
         {/* Chip con Código Detectado */}
         <View style={styles.codeChip}>
@@ -400,6 +456,16 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: MARCONA_COLORS.slate950,
+  },
+  cameraPlaceholder: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  viewfinderTouchable: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   permissionBox: {
     flex: 1,

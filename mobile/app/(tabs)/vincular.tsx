@@ -13,7 +13,7 @@ import {
   Vibration,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useRouter, useFocusEffect } from 'expo-router';
+import { useRouter, useFocusEffect, useIsFocused } from 'expo-router';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import {
   ArrowLeft,
@@ -48,6 +48,7 @@ interface SessionBienItem {
 
 export default function VincularScreen() {
   const router = useRouter();
+  const isFocused = useIsFocused();
 
   // Trabajador seleccionado
   const [trabajador, setTrabajador] = useState<Trabajador | null>(null);
@@ -59,6 +60,7 @@ export default function VincularScreen() {
   const [scannerVisible, setScannerVisible] = useState(false);
   const [manualModalVisible, setManualModalVisible] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
+  const [focusMode, setFocusMode] = useState<'on' | 'off'>('on');
   const [scanBanner, setScanBanner] = useState<{
     type: 'success' | 'warning' | 'error';
     title: string;
@@ -69,7 +71,15 @@ export default function VincularScreen() {
   const scanLockRef = useRef(false);
   const lastScannedCodeRef = useRef<string>('');
   const lastScannedTimeRef = useRef<number>(0);
+  const lastProcessedTimeRef = useRef<number>(0);
   const bienesSessionRef = useRef<SessionBienItem[]>(bienesSession);
+
+  const handleTriggerRefocus = useCallback(() => {
+    setFocusMode('off');
+    setTimeout(() => {
+      setFocusMode('on');
+    }, 150);
+  }, []);
 
   useEffect(() => {
     bienesSessionRef.current = bienesSession;
@@ -111,6 +121,10 @@ export default function VincularScreen() {
 
     setManualModalVisible(false); // asegura que el modal manual esté cerrado
     setWorkerModalVisible(false); // asegura que el modal de trabajador esté cerrado
+    scanLockRef.current = false;
+    lastScannedCodeRef.current = '';
+    lastScannedTimeRef.current = 0;
+    lastProcessedTimeRef.current = 0;
     setScannerVisible(true);      // abre directamente la cámara CameraView
   };
 
@@ -125,14 +139,19 @@ export default function VincularScreen() {
     const code = (data || '').trim();
     if (!code) return;
 
-    // Cooldown de 1500ms por código y bloqueo mientras responde la API
     const now = Date.now();
     if (scanLockRef.current) return;
-    if (
-      code.toUpperCase() === lastScannedCodeRef.current.toUpperCase() &&
-      now - lastScannedTimeRef.current < 1500
-    ) {
-      return;
+
+    // Si es el MISMO código escaneado recientemente: ignorar por 2.0 segundos
+    if (code.toUpperCase() === lastScannedCodeRef.current.toUpperCase()) {
+      if (now - lastScannedTimeRef.current < 2000) {
+        return;
+      }
+    } else {
+      // Si es un código DIFERENTE: esperar solo 450ms tras terminar el escaneo previo
+      if (now - lastProcessedTimeRef.current < 450) {
+        return;
+      }
     }
 
     scanLockRef.current = true;
@@ -150,9 +169,8 @@ export default function VincularScreen() {
         title: 'Este bien ya está en el kit',
         subtitle: code,
       });
-      setTimeout(() => {
-        scanLockRef.current = false;
-      }, 1500);
+      scanLockRef.current = false;
+      lastProcessedTimeRef.current = Date.now();
       return;
     }
 
@@ -221,9 +239,8 @@ export default function VincularScreen() {
         });
       }
     } finally {
-      setTimeout(() => {
-        scanLockRef.current = false;
-      }, 1500);
+      scanLockRef.current = false;
+      lastProcessedTimeRef.current = Date.now();
     }
   };
 
@@ -284,6 +301,10 @@ export default function VincularScreen() {
   useFocusEffect(
     useCallback(() => {
       loadTrabajadoresFresh();
+      scanLockRef.current = false;
+      lastScannedCodeRef.current = '';
+      lastScannedTimeRef.current = 0;
+      lastProcessedTimeRef.current = 0;
     }, [loadTrabajadoresFresh])
   );
 
@@ -710,15 +731,20 @@ export default function VincularScreen() {
         onRequestClose={() => setScannerVisible(false)}
       >
         <View style={styles.scannerContainer}>
-          <CameraView
-            style={StyleSheet.absoluteFill}
-            facing="back"
-            enableTorch={torchOn}
-            barcodeScannerSettings={{
-              barcodeTypes: ['qr', 'code128', 'code39', 'ean13'],
-            }}
-            onBarcodeScanned={handleBarcodeScanned}
-          />
+          {isFocused && scannerVisible && permission?.granted ? (
+            <CameraView
+              style={StyleSheet.absoluteFill}
+              facing="back"
+              autofocus={focusMode}
+              enableTorch={torchOn}
+              barcodeScannerSettings={{
+                barcodeTypes: ['qr'],
+              }}
+              onBarcodeScanned={handleBarcodeScanned}
+            />
+          ) : (
+            <View style={styles.cameraPlaceholder} />
+          )}
 
           {/* Overlay Superior */}
           <SafeAreaView style={styles.scannerTopOverlay} edges={['top']}>
@@ -788,18 +814,24 @@ export default function VincularScreen() {
             )}
           </SafeAreaView>
 
-          {/* Visor Central */}
+          {/* Visor Central con toque para forzar autoenfoque */}
           <View style={styles.scannerCenterContainer} pointerEvents="box-none">
-            <View style={styles.viewfinder}>
-              {/* Esquinas Estilizadas en L (#D97706 y Blanco) */}
-              <View style={[styles.corner, styles.cornerTL, { borderColor: '#D97706' }]} />
-              <View style={[styles.corner, styles.cornerTR, { borderColor: MARCONA_COLORS.white }]} />
-              <View style={[styles.corner, styles.cornerBL, { borderColor: MARCONA_COLORS.white }]} />
-              <View style={[styles.corner, styles.cornerBR, { borderColor: '#D97706' }]} />
+            <TouchableOpacity
+              style={styles.viewfinderTouchable}
+              onPress={handleTriggerRefocus}
+              activeOpacity={0.9}
+            >
+              <View style={styles.viewfinder}>
+                {/* Esquinas Estilizadas en L (#D97706 y Blanco) */}
+                <View style={[styles.corner, styles.cornerTL, { borderColor: '#D97706' }]} />
+                <View style={[styles.corner, styles.cornerTR, { borderColor: MARCONA_COLORS.white }]} />
+                <View style={[styles.corner, styles.cornerBL, { borderColor: MARCONA_COLORS.white }]} />
+                <View style={[styles.corner, styles.cornerBR, { borderColor: '#D97706' }]} />
 
-              {/* Línea Central Dorada */}
-              <View style={styles.scanLine} />
-            </View>
+                {/* Línea Central Dorada */}
+                <View style={styles.scanLine} />
+              </View>
+            </TouchableOpacity>
 
             {/* Indicador de Bienes en Kit */}
             <View style={styles.scannerCounterChip}>
@@ -1510,5 +1542,15 @@ const styles = StyleSheet.create({
     color: MARCONA_COLORS.white,
     fontSize: 15,
     fontWeight: '800',
+  },
+  cameraPlaceholder: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: '#000000',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  viewfinderTouchable: {
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });
