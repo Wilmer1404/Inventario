@@ -1,9 +1,13 @@
 import React from 'react';
 import { View, Platform, StyleSheet } from 'react-native';
 import { Tabs } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Home, Archive, QrCode, Link2, User } from 'lucide-react-native';
 
 export default function TabsLayout() {
+  const insets = useSafeAreaInsets();
+  const bottomInset = Math.max(insets.bottom, Platform.OS === 'android' ? 12 : 8);
+
   return (
     <Tabs
       screenOptions={{
@@ -14,8 +18,8 @@ export default function TabsLayout() {
           backgroundColor: '#FFFFFF',
           borderTopColor: '#E2E8F0',
           borderTopWidth: 1,
-          height: Platform.OS === 'ios' ? 84 : 66,
-          paddingBottom: Platform.OS === 'ios' ? 26 : 10,
+          height: 64 + bottomInset,
+          paddingBottom: bottomInset,
           paddingTop: 8,
           elevation: 10,
           shadowColor: '#000000',

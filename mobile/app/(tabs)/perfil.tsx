@@ -251,7 +251,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 16,
-    paddingBottom: 28,
+    paddingBottom: 100,
   },
   identityCard: {
     backgroundColor: MARCONA_COLORS.white,

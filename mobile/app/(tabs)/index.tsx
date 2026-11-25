@@ -338,7 +338,7 @@ const styles = StyleSheet.create({
   scrollContent: {
     paddingHorizontal: 16,
     paddingTop: 14,
-    paddingBottom: 24,
+    paddingBottom: 100,
   },
   campaignPill: {
     backgroundColor: '#FEF3C7',

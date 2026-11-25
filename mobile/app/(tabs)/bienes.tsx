@@ -561,7 +561,7 @@ const styles = StyleSheet.create({
     marginRight: 4,
   },
   listContent: {
-    paddingBottom: 24,
+    paddingBottom: 100,
   },
   card: {
     backgroundColor: MARCONA_COLORS.white,
