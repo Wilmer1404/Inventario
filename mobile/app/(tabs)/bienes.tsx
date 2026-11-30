@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { Search, ChevronDown, Building, PackageOpen } from 'lucide-react-native';
+import { Search, ChevronDown, Building, PackageOpen, Plus } from 'lucide-react-native';
 import apiClient from '../../src/services/apiClient';
 import { BienThumbnail } from '../../src/components/BienThumbnail';
 import { Bien, Oficina, EstadoInventario } from '../../src/types';
@@ -228,8 +228,19 @@ export default function BienesScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       {/* Header Superior */}
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Catálogo de Bienes</Text>
-        <Text style={styles.countBadge}>{totalCount} totales</Text>
+        <View style={styles.headerLeft}>
+          <Text style={styles.headerTitle}>Catálogo de Bienes</Text>
+          <Text style={styles.countBadge}>{totalCount} totales</Text>
+        </View>
+
+        <TouchableOpacity
+          style={styles.nuevoBtn}
+          onPress={() => router.push('/bien/nuevo')}
+          activeOpacity={0.85}
+        >
+          <Plus size={15} color="#FFFFFF" />
+          <Text style={styles.nuevoBtnText}>+ Nuevo</Text>
+        </TouchableOpacity>
       </View>
 
       <View style={styles.container}>
@@ -450,6 +461,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
+  headerLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   headerTitle: {
     fontSize: 16,
     fontWeight: '800',
@@ -461,9 +477,34 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: MARCONA_COLORS.slate500,
     backgroundColor: MARCONA_COLORS.slate100,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
     borderRadius: 999,
+  },
+  nuevoBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: MARCONA_COLORS.red,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+    gap: 4,
+    ...Platform.select({
+      ios: {
+        shadowColor: MARCONA_COLORS.red,
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.25,
+        shadowRadius: 3,
+      },
+      android: {
+        elevation: 2,
+      },
+    }),
+  },
+  nuevoBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '800',
   },
   container: {
     flex: 1,

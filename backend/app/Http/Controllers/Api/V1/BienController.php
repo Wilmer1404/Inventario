@@ -7,6 +7,7 @@ use App\Http\Requests\Api\V1\StoreBienRequest;
 use App\Http\Resources\Api\V1\BienResource;
 use App\Models\Bien;
 use App\Models\HistorialMovimiento;
+use App\Models\Oficina;
 use App\Models\VerificacionInventario;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
@@ -25,7 +26,7 @@ class BienController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = Bien::with([
-            'oficina:id,codigo,nombre,sigla',
+            'oficina:id,codigo,nombre,sigla,gerencia,subgerencia',
             'trabajador:id,dni,nombre_completo,cargo,oficina_id',
             'usuarioBaja:id,name',
         ]);
@@ -154,7 +155,7 @@ class BienController extends Controller
     public function showByQr(string $codigo_qr): JsonResponse
     {
         $bien = Bien::with([
-            'oficina:id,codigo,nombre,sigla',
+            'oficina:id,codigo,nombre,sigla,gerencia,subgerencia',
             'trabajador:id,dni,nombre_completo,cargo,oficina_id',
             'usuarioBaja:id,name',
         ])
@@ -216,7 +217,58 @@ class BienController extends Controller
      */
     public function store(StoreBienRequest $request): JsonResponse
     {
-        $bien = Bien::create($request->validated());
+        $validated = $request->validated();
+
+        $bien = DB::transaction(function () use ($validated) {
+            $codigoQr = isset($validated['codigo_qr']) ? trim((string) $validated['codigo_qr']) : '';
+
+            if ($codigoQr !== '') {
+                $validated['codigo_qr'] = strtoupper($codigoQr);
+            } else {
+                $oficina = Oficina::findOrFail($validated['oficina_id']);
+
+                // Sanitizar sigla alfanumérica en mayúsculas sin espacios
+                $siglaLimpia = preg_replace('/[^A-Za-z0-9]/', '', (string) $oficina->sigla);
+                $sigla = ! empty($siglaLimpia) ? strtoupper($siglaLimpia) : 'MDM';
+                $anio = now()->format('Y');
+                $prefix = "{$sigla}-{$anio}-";
+
+                // Bloquear y consultar códigos existentes con ese prefijo
+                $codigosExistentes = Bien::where('codigo_qr', 'like', "{$prefix}%")
+                    ->lockForUpdate()
+                    ->pluck('codigo_qr');
+
+                $maxCorrelativo = 0;
+                foreach ($codigosExistentes as $codigo) {
+                    $partes = explode('-', (string) $codigo);
+                    $ultimo = end($partes);
+                    if (is_numeric($ultimo)) {
+                        $num = (int) $ultimo;
+                        if ($num > $maxCorrelativo) {
+                            $maxCorrelativo = $num;
+                        }
+                    }
+                }
+
+                $next = $maxCorrelativo + 1;
+                $generatedCode = $prefix . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
+
+                while (Bien::where('codigo_qr', $generatedCode)->exists()) {
+                    $next++;
+                    $generatedCode = $prefix . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
+                }
+
+                $validated['codigo_qr'] = $generatedCode;
+            }
+
+            return Bien::create($validated);
+        });
+
+        $bien->load([
+            'oficina:id,codigo,nombre,sigla,gerencia,subgerencia',
+            'trabajador:id,dni,nombre_completo,cargo,oficina_id',
+            'usuarioBaja:id,name',
+        ]);
         $this->hydrateBienDetalle($bien);
 
         return $this->successResponse(new BienResource($bien), 'Bien patrimonial registrado exitosamente.', 201);
@@ -412,7 +464,7 @@ class BienController extends Controller
     {
         if (! $bien->relationLoaded('oficina') || ! $bien->relationLoaded('trabajador') || ! $bien->relationLoaded('usuarioBaja')) {
             $bien->load([
-                'oficina:id,codigo,nombre,sigla',
+                'oficina:id,codigo,nombre,sigla,gerencia,subgerencia',
                 'trabajador:id,dni,nombre_completo,cargo,oficina_id',
                 'usuarioBaja:id,name',
             ]);

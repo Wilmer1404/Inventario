@@ -23,6 +23,7 @@ import {
   Ban,
   Camera,
   X,
+  Printer,
 } from 'lucide-react-native';
 import apiClient from '../../src/services/apiClient';
 import { compressMobileImage, uploadBienFoto } from '../../src/utils/imageCompressor';
@@ -30,6 +31,7 @@ import { BienThumbnail } from '../../src/components/BienThumbnail';
 import { Bien, BienVinculadoResumen, CampanaInventario } from '../../src/types';
 import { MARCONA_COLORS } from '../../src/theme/styles';
 import { dataCache, CACHE_KEYS } from '../../src/store/dataCache';
+import { EtiquetaTermicaModal } from '../../src/components/EtiquetaTermicaModal';
 
 export default function FichaBienScreen() {
   const { qr } = useLocalSearchParams<{ qr: string }>();
@@ -41,6 +43,7 @@ export default function FichaBienScreen() {
   const [verifying, setVerifying] = useState(false);
   const [enlargedPhoto, setEnlargedPhoto] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [thermalModalVisible, setThermalModalVisible] = useState(false);
 
   const fetchBienData = useCallback(async () => {
     if (!qr) return;
@@ -214,13 +217,23 @@ export default function FichaBienScreen() {
 
         <Text style={styles.headerTitle}>Ficha del Bien</Text>
 
-        <TouchableOpacity
-          style={styles.circleBtn}
-          onPress={() => router.push('/(tabs)/escanear')}
-          activeOpacity={0.7}
-        >
-          <QrCode size={18} color={MARCONA_COLORS.blue} />
-        </TouchableOpacity>
+        <View style={styles.headerRightActions}>
+          <TouchableOpacity
+            style={styles.circleBtn}
+            onPress={() => setThermalModalVisible(true)}
+            activeOpacity={0.7}
+          >
+            <Printer size={18} color={MARCONA_COLORS.slate700} />
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.circleBtn}
+            onPress={() => router.push('/(tabs)/escanear')}
+            activeOpacity={0.7}
+          >
+            <QrCode size={18} color={MARCONA_COLORS.blue} />
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView
@@ -404,6 +417,16 @@ export default function FichaBienScreen() {
           </TouchableOpacity>
         )}
 
+        {/* Botón de Impresión de Etiqueta Térmica */}
+        <TouchableOpacity
+          style={styles.printLabelBtn}
+          onPress={() => setThermalModalVisible(true)}
+          activeOpacity={0.85}
+        >
+          <Printer size={18} color="#FFFFFF" />
+          <Text style={styles.printLabelBtnText}>Imprimir Etiqueta (50 × 30 mm)</Text>
+        </TouchableOpacity>
+
         {/* Tarjeta Especificaciones Técnicas */}
         <View style={styles.card}>
           <Text style={styles.specTitle}>ESPECIFICACIONES TÉCNICAS</Text>
@@ -576,6 +599,13 @@ export default function FichaBienScreen() {
           </TouchableOpacity>
         </TouchableOpacity>
       </Modal>
+
+      {/* Modal de Impresión de Etiqueta Térmica 50 × 30 mm */}
+      <EtiquetaTermicaModal
+        visible={thermalModalVisible}
+        bien={bien}
+        onClose={() => setThermalModalVisible(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -631,6 +661,37 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+  },
+  headerRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  printLabelBtn: {
+    backgroundColor: '#000000',
+    height: 48,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 16,
+    gap: 8,
+    ...Platform.select({
+      ios: {
+        shadowColor: '#000',
+        shadowOffset: { width: 0, height: 2 },
+        shadowOpacity: 0.18,
+        shadowRadius: 4,
+      },
+      android: {
+        elevation: 2,
+      },
+    }),
+  },
+  printLabelBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '800',
   },
   circleBtn: {
     width: 40,

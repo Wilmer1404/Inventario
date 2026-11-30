@@ -26,12 +26,14 @@ import {
   Image as ImageIcon,
   X,
   Check,
+  Printer,
 } from 'lucide-react-native';
 import apiClient from '../../src/services/apiClient';
 import { compressMobileImage, uploadBienFoto } from '../../src/utils/imageCompressor';
-import { Oficina, Trabajador, EstadoConservacion } from '../../src/types';
+import { Oficina, Trabajador, EstadoConservacion, Bien } from '../../src/types';
 import { MARCONA_COLORS } from '../../src/theme/styles';
 import { dataCache, CACHE_KEYS, DEFAULT_TTLS } from '../../src/store/dataCache';
+import { EtiquetaTermicaModal } from '../../src/components/EtiquetaTermicaModal';
 
 export default function NuevoBienScreen() {
   const router = useRouter();
@@ -60,6 +62,8 @@ export default function NuevoBienScreen() {
   const [trabajadorModalVisible, setTrabajadorModalVisible] = useState(false);
 
   const [saving, setSaving] = useState(false);
+  const [createdBien, setCreatedBien] = useState<Bien | null>(null);
+  const [thermalModalVisible, setThermalModalVisible] = useState(false);
 
   const loadRelacionesFresh = async () => {
     try {
@@ -166,15 +170,15 @@ export default function NuevoBienScreen() {
   };
 
   const handleRegistrarBien = async () => {
-    if (!codigoQr.trim() || !nombre.trim() || !selectedOficina) {
-      Alert.alert('Atención', 'Por favor complete el código QR, nombre y oficina.');
+    if (!nombre.trim() || !selectedOficina) {
+      Alert.alert('Atención', 'Por favor complete los campos obligatorios: Nombre y Oficina asignada.');
       return;
     }
 
     try {
       setSaving(true);
       const res = await apiClient.post('/bienes', {
-        codigo_qr: codigoQr.trim(),
+        codigo_qr: codigoQr.trim() ? codigoQr.trim().toUpperCase() : null,
         codigo_patrimonial: codigoPatrimonial.trim() || null,
         tipo_gestion: 'ACTIVO_UNICO',
         nombre: nombre.trim(),
@@ -188,18 +192,20 @@ export default function NuevoBienScreen() {
         observaciones: 'Registrado desde la app móvil',
       });
 
-      if (res.data.success) {
-        const nuevoBien = res.data.data;
+      if (res.data.success && res.data.data) {
+        let nuevoBien: Bien = res.data.data;
 
         // Subir fotografía si fue capturada
         if (photoUri && nuevoBien?.id) {
           try {
-            await uploadBienFoto(nuevoBien.id, photoUri);
+            const uploadRes = await uploadBienFoto(nuevoBien.id, photoUri);
+            if (uploadRes.data?.data?.bien) {
+              nuevoBien = uploadRes.data.data.bien;
+            } else if (uploadRes.data?.data?.foto_url) {
+              nuevoBien = { ...nuevoBien, foto_url: uploadRes.data.data.foto_url };
+            }
           } catch {
-            Alert.alert(
-              'Aviso sobre fotografía',
-              'El bien patrimonial se registró correctamente, pero hubo un error de red al subir la fotografía. Puede actualizarla más adelante desde la ficha técnica.'
-            );
+            // Error de red no bloquea el flujo
           }
         }
 
@@ -209,18 +215,33 @@ export default function NuevoBienScreen() {
           dataCache.invalidate(CACHE_KEYS.TRABAJADORES),
         ]);
 
-        Alert.alert('¡Bien Registrado!', 'El activo patrimonial fue creado exitosamente.', [
-          {
-            text: 'Ver Ficha',
-            onPress: () => router.replace(`/bien/${encodeURIComponent(codigoQr.trim())}`),
-          },
-        ]);
+        // Abrir modal de vista previa e impresión de la etiqueta térmica
+        setCreatedBien(nuevoBien);
+        setThermalModalVisible(true);
       }
     } catch (e: any) {
       Alert.alert('Error', e.response?.data?.message || 'Error al registrar el bien.');
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleRegistrarOtro = () => {
+    setThermalModalVisible(false);
+    setCreatedBien(null);
+    setCodigoQr('');
+    setCodigoPatrimonial('');
+    setNombre('');
+    setMarca('');
+    setModelo('');
+    setNumeroSerie('');
+    setPhotoUri(null);
+  };
+
+  const handleCloseThermalModal = () => {
+    setThermalModalVisible(false);
+    setCreatedBien(null);
+    router.back();
   };
 
   return (
@@ -244,20 +265,32 @@ export default function NuevoBienScreen() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.card}>
-          {/* Código QR */}
+          {/* Código QR (Opcional - Autogenerado si no se ingresa) */}
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>Código QR / Etiqueta *</Text>
+            <View style={styles.labelRow}>
+              <Text style={styles.label}>Código QR / Etiqueta</Text>
+              {!params.qr && (
+                <View style={styles.autoBadge}>
+                  <Text style={styles.autoBadgeText}>Autogenerado</Text>
+                </View>
+              )}
+            </View>
             <View style={styles.qrInputBox}>
               <QrCode size={18} color={MARCONA_COLORS.blue} />
               <TextInput
                 style={styles.qrInput}
-                placeholder="MDM-00150"
+                placeholder={params.qr || 'Vacío para generar según oficina (ej. OTI-2026-0001)'}
                 placeholderTextColor={MARCONA_COLORS.slate400}
                 value={codigoQr}
                 onChangeText={setCodigoQr}
                 autoCapitalize="characters"
               />
             </View>
+            <Text style={styles.helperText}>
+              {params.qr
+                ? 'Código asignado desde el escaneo previo'
+                : 'Se generará automáticamente al guardar según la oficina (ej. OTI-2026-0001).'}
+            </Text>
           </View>
 
           {/* Nombre del Bien */}
@@ -477,8 +510,8 @@ export default function NuevoBienScreen() {
               <ActivityIndicator color={MARCONA_COLORS.white} />
             ) : (
               <>
-                <PlusCircle size={18} color={MARCONA_COLORS.white} />
-                <Text style={styles.submitBtnText}>Registrar Bien</Text>
+                <Printer size={18} color={MARCONA_COLORS.white} />
+                <Text style={styles.submitBtnText}>Guardar y Generar Etiqueta</Text>
               </>
             )}
           </TouchableOpacity>
@@ -541,6 +574,14 @@ export default function NuevoBienScreen() {
           </View>
         </SafeAreaView>
       </Modal>
+
+      {/* Modal de Impresión de Etiqueta Térmica 50 × 30 mm */}
+      <EtiquetaTermicaModal
+        visible={thermalModalVisible}
+        bien={createdBien}
+        onClose={handleCloseThermalModal}
+        onRegistrarOtro={handleRegistrarOtro}
+      />
     </SafeAreaView>
   );
 }
@@ -593,13 +634,37 @@ const styles = StyleSheet.create({
   inputGroup: {
     marginBottom: 16,
   },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 6,
+  },
   label: {
     fontSize: 11,
     fontWeight: '800',
     color: MARCONA_COLORS.slate700,
     textTransform: 'uppercase',
     letterSpacing: 0.6,
-    marginBottom: 6,
+  },
+  autoBadge: {
+    backgroundColor: '#DCFCE7',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+  },
+  autoBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: MARCONA_COLORS.green,
+  },
+  helperText: {
+    fontSize: 11,
+    color: MARCONA_COLORS.slate400,
+    marginTop: 5,
+    lineHeight: 15,
   },
   qrInputBox: {
     flexDirection: 'row',

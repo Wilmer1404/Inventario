@@ -16,6 +16,8 @@ class Oficina extends Model
         'codigo',
         'nombre',
         'sigla',
+        'gerencia',
+        'subgerencia',
         'activo',
     ];
 

@@ -86,6 +86,8 @@ export const OficinasTrabajadoresPage: React.FC = () => {
   const [formOfCodigo, setFormOfCodigo] = useState('');
   const [formOfNombre, setFormOfNombre] = useState('');
   const [formOfSigla, setFormOfSigla] = useState('');
+  const [formOfGerencia, setFormOfGerencia] = useState('');
+  const [formOfSubgerencia, setFormOfSubgerencia] = useState('');
   const [siglaManual, setSiglaManual] = useState(false);
   const [codigoManual, setCodigoManual] = useState(false);
 
@@ -409,18 +411,18 @@ export const OficinasTrabajadoresPage: React.FC = () => {
     }
 
     try {
+      const payload = {
+        codigo: formOfCodigo.trim(),
+        nombre: formOfNombre.trim(),
+        sigla: formOfSigla.trim(),
+        gerencia: formOfGerencia.trim() || null,
+        subgerencia: formOfSubgerencia.trim() || null,
+      };
+
       if (editingOficina) {
-        await apiClient.put(`/oficinas/${editingOficina.id}`, {
-          codigo: formOfCodigo.trim(),
-          nombre: formOfNombre.trim(),
-          sigla: formOfSigla.trim(),
-        });
+        await apiClient.put(`/oficinas/${editingOficina.id}`, payload);
       } else {
-        await apiClient.post('/oficinas', {
-          codigo: formOfCodigo.trim(),
-          nombre: formOfNombre.trim(),
-          sigla: formOfSigla.trim(),
-        });
+        await apiClient.post('/oficinas', payload);
       }
 
       setIsModalOficinaOpen(false);
@@ -488,6 +490,8 @@ export const OficinasTrabajadoresPage: React.FC = () => {
                   setFormOfNombre('');
                   setFormOfSigla('');
                   setFormOfCodigo('');
+                  setFormOfGerencia('');
+                  setFormOfSubgerencia('');
                   setSiglaManual(false);
                   setCodigoManual(false);
                   setIsModalOficinaOpen(true);
@@ -823,7 +827,16 @@ export const OficinasTrabajadoresPage: React.FC = () => {
                         <td className="py-3 px-4 font-bold text-blue-700 bg-blue-50/50 w-fit rounded">
                           {of.sigla}
                         </td>
-                        <td className="py-3 px-4 font-semibold text-slate-800">{of.nombre}</td>
+                        <td className="py-3 px-4 font-semibold text-slate-800">
+                          <div>{of.nombre}</div>
+                          {(of.gerencia || of.subgerencia) && (
+                            <div className="text-[11px] text-slate-400 font-normal mt-0.5 flex flex-wrap items-center gap-1">
+                              {of.gerencia && <span className="text-slate-600 font-medium">{of.gerencia}</span>}
+                              {of.gerencia && of.subgerencia && <span className="text-slate-300">·</span>}
+                              {of.subgerencia && <span className="text-slate-500">{of.subgerencia}</span>}
+                            </div>
+                          )}
+                        </td>
                         <td className="py-3 px-4 text-center font-bold text-slate-700">
                           {of.bienes_count ?? 0}
                         </td>
@@ -843,6 +856,8 @@ export const OficinasTrabajadoresPage: React.FC = () => {
                                 setFormOfNombre(of.nombre);
                                 setFormOfSigla(of.sigla);
                                 setFormOfCodigo(of.codigo);
+                                setFormOfGerencia(of.gerencia || '');
+                                setFormOfSubgerencia(of.subgerencia || '');
                                 setSiglaManual(true);
                                 setCodigoManual(true);
                                 setIsModalOficinaOpen(true);
@@ -1101,6 +1116,35 @@ export const OficinasTrabajadoresPage: React.FC = () => {
                   required
                   className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white"
                 />
+              </div>
+
+              {/* Campos opcionales: Gerencia y Subgerencia */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">
+                    Gerencia <span className="text-[10px] text-slate-400 font-normal">(Opcional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej. GERENCIA DE TECNOLOGÍAS DE LA INFORMACIÓN"
+                    value={formOfGerencia}
+                    onChange={(e) => setFormOfGerencia(e.target.value)}
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white uppercase text-[11px]"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">
+                    Subgerencia <span className="text-[10px] text-slate-400 font-normal">(Opcional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej. SUBGERENCIA DE SISTEMAS"
+                    value={formOfSubgerencia}
+                    onChange={(e) => setFormOfSubgerencia(e.target.value)}
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white uppercase text-[11px]"
+                  />
+                </div>
               </div>
 
               {/* Debajo en 2 columnas: Sigla y Código */}

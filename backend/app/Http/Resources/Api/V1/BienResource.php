@@ -142,6 +142,8 @@ class BienResource extends JsonResource
                     'codigo' => $this->oficina->codigo,
                     'nombre' => $this->oficina->nombre,
                     'sigla' => $this->oficina->sigla,
+                    'gerencia' => $this->oficina->gerencia,
+                    'subgerencia' => $this->oficina->subgerencia,
                 ] : null;
             }),
             'trabajador_id' => $this->trabajador_id,

@@ -37,6 +37,8 @@ class TrabajadorResource extends JsonResource
                     'codigo' => $this->oficina->codigo,
                     'nombre' => $this->oficina->nombre,
                     'sigla' => $this->oficina->sigla,
+                    'gerencia' => $this->oficina->gerencia,
+                    'subgerencia' => $this->oficina->subgerencia,
                 ] : null;
             }),
             'bienes' => BienResource::collection($this->whenLoaded('bienes')),

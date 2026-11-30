@@ -1342,6 +1342,179 @@ class ApiV1Test extends TestCase
         $this->assertNotEmpty($otrosVinculados);
         $this->assertEquals($bien2->codigo_qr, $otrosVinculados[0]['codigo_qr']);
     }
+
+    public function test_crear_actualizar_oficina_con_gerencia_y_subgerencia_y_exposicion_en_bienes(): void
+    {
+        $admin = User::where('dni', '10000001')->first();
+
+        // 1. Crear oficina con gerencia y subgerencia
+        $resCreate = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/oficinas', [
+                'nombre' => 'Gerencia de Desarrollo Urbano',
+                'sigla' => 'GDU',
+                'gerencia' => 'Gerencia de Infraestructura y Desarrollo',
+                'subgerencia' => 'Subgerencia de Obras Públicas',
+            ]);
+
+        $resCreate->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.gerencia', 'Gerencia de Infraestructura y Desarrollo')
+            ->assertJsonPath('data.subgerencia', 'Subgerencia de Obras Públicas');
+
+        $oficinaId = $resCreate->json('data.id');
+
+        // 2. Actualizar oficina modificando gerencia y subgerencia
+        $resUpdate = $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/oficinas/{$oficinaId}", [
+                'nombre' => 'Gerencia de Desarrollo Urbano Actualizada',
+                'sigla' => 'GDU',
+                'gerencia' => 'Gerencia de Desarrollo Urbano y Territorial',
+                'subgerencia' => 'Subgerencia de Catastro y Obras',
+            ]);
+
+        $resUpdate->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.gerencia', 'Gerencia de Desarrollo Urbano y Territorial')
+            ->assertJsonPath('data.subgerencia', 'Subgerencia de Catastro y Obras');
+
+        // 3. Verificar en GET /api/v1/oficinas
+        $resList = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/oficinas');
+
+        $resList->assertStatus(200)
+            ->assertJsonPath('success', true);
+
+        $oficinas = $resList->json('data.items') ?? $resList->json('data');
+        $oficinaEncontrada = collect($oficinas)->firstWhere('id', $oficinaId);
+        $this->assertNotNull($oficinaEncontrada);
+        $this->assertEquals('Gerencia de Desarrollo Urbano y Territorial', $oficinaEncontrada['gerencia']);
+        $this->assertEquals('Subgerencia de Catastro y Obras', $oficinaEncontrada['subgerencia']);
+
+        // 4. Registrar un bien en esa oficina
+        $resBien = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/bienes', [
+                'codigo_qr' => 'GDU-TEST-001',
+                'nombre' => 'Teodolito Electrónico',
+                'categoria' => 'Topografía',
+                'marca' => 'Topcon',
+                'modelo' => 'ES-105',
+                'oficina_id' => $oficinaId,
+            ]);
+
+        $resBien->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.oficina.gerencia', 'Gerencia de Desarrollo Urbano y Territorial')
+            ->assertJsonPath('data.oficina.subgerencia', 'Subgerencia de Catastro y Obras');
+
+        // 5. Verificar en GET /api/v1/bienes
+        $resBienesList = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/bienes?search=GDU-TEST-001');
+
+        $resBienesList->assertStatus(200)
+            ->assertJsonPath('success', true);
+
+        $bienes = $resBienesList->json('data.items') ?? $resBienesList->json('data');
+        $this->assertNotEmpty($bienes);
+        $this->assertEquals('Gerencia de Desarrollo Urbano y Territorial', $bienes[0]['oficina']['gerencia']);
+        $this->assertEquals('Subgerencia de Catastro y Obras', $bienes[0]['oficina']['subgerencia']);
+
+        // 6. Verificar en GET /api/v1/bienes/qr/{qr}
+        $resShowQr = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/bienes/qr/GDU-TEST-001');
+
+        $resShowQr->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.oficina.gerencia', 'Gerencia de Desarrollo Urbano y Territorial')
+            ->assertJsonPath('data.oficina.subgerencia', 'Subgerencia de Catastro y Obras');
+    }
+
+    public function test_autogeneracion_atomica_codigo_qr_por_oficina_y_secuencia_independiente(): void
+    {
+        $admin = User::where('dni', '10000001')->first();
+        $anio = now()->format('Y');
+
+        // 1. Crear oficina OTI
+        $oficinaOti = Oficina::create([
+            'codigo' => 'OF-OTI-01',
+            'nombre' => 'Oficina de Tecnologías de la Información',
+            'sigla' => 'OTI',
+            'gerencia' => 'Gerencia de Administración',
+            'subgerencia' => 'Subgerencia de TI',
+            'activo' => true,
+        ]);
+
+        // 2. Registrar primer bien en OTI sin enviar codigo_qr -> OTI-{AÑO}-0001
+        $resBien1 = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/bienes', [
+                'nombre' => 'Laptop Servidor OTI 1',
+                'categoria' => 'Equipos de Cómputo',
+                'marca' => 'Dell',
+                'modelo' => 'PowerEdge',
+                'oficina_id' => $oficinaOti->id,
+            ]);
+
+        $resBien1->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.codigo_qr', "OTI-{$anio}-0001")
+            ->assertJsonPath('data.oficina.sigla', 'OTI')
+            ->assertJsonPath('data.oficina.gerencia', 'Gerencia de Administración')
+            ->assertJsonPath('data.oficina.subgerencia', 'Subgerencia de TI');
+
+        // 3. Registrar segundo bien en OTI enviando codigo_qr vacío ("") -> OTI-{AÑO}-0002
+        $resBien2 = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/bienes', [
+                'codigo_qr' => '',
+                'nombre' => 'Monitor Servidor OTI 2',
+                'categoria' => 'Equipos de Cómputo',
+                'marca' => 'Dell',
+                'modelo' => 'UltraSharp',
+                'oficina_id' => $oficinaOti->id,
+            ]);
+
+        $resBien2->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.codigo_qr', "OTI-{$anio}-0002");
+
+        // 4. Crear oficina LOG
+        $oficinaLog = Oficina::create([
+            'codigo' => 'OF-LOG-01',
+            'nombre' => 'Oficina de Logística',
+            'sigla' => 'LOG',
+            'gerencia' => 'Gerencia de Administración',
+            'subgerencia' => 'Subgerencia de Abastecimiento',
+            'activo' => true,
+        ]);
+
+        // 5. Registrar bien en LOG sin codigo_qr -> inicia secuencia independiente LOG-{AÑO}-0001
+        $resBienLog = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/bienes', [
+                'nombre' => 'Impresora Térmica Logística',
+                'categoria' => 'Impresoras',
+                'marca' => 'Xprinter',
+                'modelo' => 'XP-420B',
+                'oficina_id' => $oficinaLog->id,
+            ]);
+
+        $resBienLog->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.codigo_qr', "LOG-{$anio}-0001")
+            ->assertJsonPath('data.oficina.sigla', 'LOG');
+
+        // 6. Registrar bien con codigo_qr manual -> respeta código enviado
+        $resBienManual = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/bienes', [
+                'codigo_qr' => 'manual-custom-999',
+                'nombre' => 'Proyector Multimedia',
+                'categoria' => 'Audiovisual',
+                'marca' => 'Epson',
+                'modelo' => 'PowerLite',
+                'oficina_id' => $oficinaLog->id,
+            ]);
+
+        $resBienManual->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.codigo_qr', 'MANUAL-CUSTOM-999');
+    }
 }
 
 

@@ -238,10 +238,8 @@ export const AdminLayout: React.FC = () => {
         isOpen={isModalOpen}
         onClose={() => setIsModalOpen(false)}
         onCreated={() => {
-          // Si estamos en catálogo de bienes, emitir recarga o navegar
-          if (location.pathname === '/bienes') {
-            window.location.reload();
-          }
+          // Notificar recarga reactiva sin destruir el estado del modal
+          window.dispatchEvent(new CustomEvent('bienes:refresh'));
         }}
       />
     </div>

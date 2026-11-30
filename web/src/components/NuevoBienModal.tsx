@@ -1,16 +1,33 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X, QrCode, PlusCircle, Camera, CheckCircle2 } from 'lucide-react';
+import {
+  X,
+  QrCode,
+  PlusCircle,
+  Camera,
+  CheckCircle2,
+  Printer,
+  FileDown,
+  RefreshCw,
+} from 'lucide-react';
 import apiClient from '../services/apiClient';
 import { compressImageFile } from '../utils/imageCompressor';
 import type { Oficina, Trabajador, EstadoConservacion, TipoGestionBien, ApiResponse, Bien } from '../types';
+import { EtiquetaPatrimonialCanvas } from './EtiquetaPatrimonialCanvas';
+import { printThermalLabel, downloadThermalLabel } from './EtiquetaTermicaModal';
 
 interface NuevoBienModalProps {
   isOpen: boolean;
   onClose: () => void;
   onCreated?: (bien: Bien) => void;
+  onSuccess?: () => void;
 }
 
-export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({ isOpen, onClose, onCreated }) => {
+export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
+  isOpen,
+  onClose,
+  onCreated,
+  onSuccess,
+}) => {
   const [codigoQr, setCodigoQr] = useState('');
   const [codigoPatrimonial, setCodigoPatrimonial] = useState('');
   const [nombre, setNombre] = useState('');
@@ -36,9 +53,17 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({ isOpen, onClose,
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  // Estado post-registro: éxito con vista previa de etiqueta
+  const [registeredBien, setRegisteredBien] = useState<Bien | null>(null);
+  const [canvasInstance, setCanvasInstance] = useState<HTMLCanvasElement | null>(null);
+  const [printSuccess, setPrintSuccess] = useState(false);
+
   useEffect(() => {
     if (isOpen) {
       setErrorMsg(null);
+      setRegisteredBien(null);
+      setPrintSuccess(false);
+
       // Cargar catálogos
       Promise.all([
         apiClient.get<ApiResponse<Oficina[]>>('/oficinas'),
@@ -87,10 +112,29 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({ isOpen, onClose,
     if (fileInputRef.current) fileInputRef.current.value = '';
   };
 
+  const resetForm = () => {
+    setCodigoQr('');
+    setCodigoPatrimonial('');
+    setNombre('');
+    setMarca('');
+    setModelo('');
+    setNumeroSerie('');
+    setObservaciones('');
+    handleRemovePhoto();
+    setRegisteredBien(null);
+    setErrorMsg(null);
+    setPrintSuccess(false);
+  };
+
+  const handleFullClose = () => {
+    resetForm();
+    onClose();
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!codigoQr.trim() || !nombre.trim() || !oficinaId) {
-      setErrorMsg('Por favor complete los campos obligatorios: Código QR, Nombre y Oficina.');
+    if (!nombre.trim() || !oficinaId) {
+      setErrorMsg('Por favor complete los campos obligatorios: Nombre del Bien y Oficina Asignada.');
       return;
     }
 
@@ -98,7 +142,7 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({ isOpen, onClose,
       setLoading(true);
       setErrorMsg(null);
       const res = await apiClient.post<ApiResponse<Bien>>('/bienes', {
-        codigo_qr: codigoQr.trim().toUpperCase(),
+        codigo_qr: codigoQr.trim() ? codigoQr.trim().toUpperCase() : null,
         codigo_patrimonial: codigoPatrimonial.trim() || null,
         tipo_gestion: tipoGestion,
         nombre: nombre.trim(),
@@ -129,22 +173,17 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({ isOpen, onClose,
               finalBien = fotoRes.data.data.bien;
             }
           } catch {
-            alert('El bien fue registrado con éxito, pero hubo un error al subir la foto. Puede subirla desde la ficha del bien.');
+            // Error silencioso al subir foto inicial
           }
         }
 
+        // Notificar al padre y emitir evento global para actualizar catálogos
         if (onCreated) onCreated(finalBien);
-        onClose();
+        if (onSuccess) onSuccess();
+        window.dispatchEvent(new CustomEvent('bienes:refresh', { detail: finalBien }));
 
-        // Reset
-        setCodigoQr('');
-        setCodigoPatrimonial('');
-        setNombre('');
-        setMarca('');
-        setModelo('');
-        setNumeroSerie('');
-        setObservaciones('');
-        handleRemovePhoto();
+        // Mostrar vista de éxito con etiqueta térmica lista
+        setRegisteredBien(finalBien);
       }
     } catch (err: any) {
       setErrorMsg(err.response?.data?.message || 'Error al registrar el bien.');
@@ -155,20 +194,30 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({ isOpen, onClose,
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4 overflow-y-auto">
-      <div className="relative w-full max-w-2xl bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden my-8">
+      <div className="relative w-full max-w-2xl bg-white rounded-xl shadow-2xl border border-slate-200 overflow-hidden my-8 animate-scale-in">
         {/* Cabecera */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50">
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-red-100 flex items-center justify-center text-red-700">
-              <PlusCircle size={20} />
+            <div
+              className={`w-9 h-9 rounded-lg flex items-center justify-center ${
+                registeredBien ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'
+              }`}
+            >
+              {registeredBien ? <Printer size={20} /> : <PlusCircle size={20} />}
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-800">Registrar Nuevo Bien Patrimonial</h2>
-              <p className="text-xs text-slate-500">Ingreso al catálogo institucional de la Municipalidad Distrital de Marcona</p>
+              <h2 className="text-base font-bold text-slate-800">
+                {registeredBien ? '¡Bien Registrado! Etiqueta Lista' : 'Registrar Nuevo Bien Patrimonial'}
+              </h2>
+              <p className="text-xs text-slate-500">
+                {registeredBien
+                  ? 'Etiqueta térmica estándar 50 × 30 mm lista para imprimir o descargar'
+                  : 'Ingreso al catálogo institucional de la Municipalidad Distrital de Marcona'}
+              </p>
             </div>
           </div>
           <button
-            onClick={onClose}
+            onClick={handleFullClose}
             className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-200 transition-colors"
           >
             <X size={18} />
@@ -181,286 +230,403 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({ isOpen, onClose,
           </div>
         )}
 
-        {/* Formulario */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Código QR */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Código QR / Etiqueta <span className="text-red-600">*</span>
-              </label>
-              <div className="relative">
-                <QrCode size={16} className="absolute left-3 top-2.5 text-slate-400" />
-                <input
-                  type="text"
-                  placeholder="Ej: MDM-2026-00125"
-                  value={codigoQr}
-                  onChange={(e) => setCodigoQr(e.target.value.toUpperCase())}
-                  required
-                  className="w-full pl-9 pr-3 py-2 text-xs font-mono uppercase bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
-                />
+        {registeredBien ? (
+          /* ========================================================
+             VISTA DE ÉXITO: ETIQUETA TÉRMICA 50 × 30 MM
+             ======================================================== */
+          <div className="p-6 space-y-5">
+            {/* Resumen del Bien Creado */}
+            <div className="flex items-start gap-3.5 p-4 bg-emerald-50 border border-emerald-200 rounded-xl">
+              <div className="w-9 h-9 rounded-full bg-emerald-100 flex items-center justify-center text-emerald-700 shrink-0 mt-0.5">
+                <CheckCircle2 size={20} />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm font-bold text-emerald-950">
+                    Bien guardado en el sistema
+                  </h3>
+                  <span className="px-2 py-0.5 rounded text-xs font-mono font-bold bg-white text-emerald-800 border border-emerald-300">
+                    {registeredBien.codigo_qr}
+                  </span>
+                </div>
+                <p className="text-xs text-emerald-800 mt-1 font-medium truncate">
+                  {registeredBien.nombre}
+                </p>
+                <p className="text-[11px] text-emerald-700 mt-0.5">
+                  Oficina: <span className="font-semibold">{registeredBien.oficina?.nombre || 'No asignada'}</span> ({registeredBien.oficina?.sigla || 'S/S'})
+                </p>
               </div>
             </div>
 
-            {/* Código Patrimonial */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Código Patrimonial SBN (Opcional)
-              </label>
-              <input
-                type="text"
-                placeholder="Ej: 7408.0500.0012"
-                value={codigoPatrimonial}
-                onChange={(e) => setCodigoPatrimonial(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
-              />
-            </div>
-          </div>
-
-          {/* Nombre */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Descripción / Nombre del Bien <span className="text-red-600">*</span>
-            </label>
-            <input
-              type="text"
-              placeholder="Ej: Laptop HP ProBook 450 G9 Intel Core i7"
-              value={nombre}
-              onChange={(e) => setNombre(e.target.value)}
-              required
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
-            />
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Categoría */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Categoría <span className="text-red-600">*</span>
-              </label>
-              <select
-                value={categoria}
-                onChange={(e) => setCategoria(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
-              >
-                <option value="Equipos de Cómputo">Equipos de Cómputo</option>
-                <option value="Mobiliario">Mobiliario</option>
-                <option value="Vehículos y Maquinaria">Vehículos y Maquinaria</option>
-                <option value="Comunicaciones">Comunicaciones</option>
-                <option value="Audio y Video">Audio y Video</option>
-                <option value="Otros Activos">Otros Activos</option>
-              </select>
-            </div>
-
-            {/* Marca */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Marca <span className="text-slate-400 font-normal">(Opcional)</span>
-              </label>
-              <input
-                type="text"
-                placeholder="Ej: HP, Dell, Lenovo (Opcional)"
-                value={marca}
-                onChange={(e) => setMarca(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
-              />
-            </div>
-
-            {/* Modelo */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Modelo <span className="text-slate-400 font-normal">(Opcional)</span>
-              </label>
-              <input
-                type="text"
-                placeholder="Ej: ProBook 450 G9 (Opcional)"
-                value={modelo}
-                onChange={(e) => setModelo(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* N.º de Serie */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Número de Serie
-              </label>
-              <input
-                type="text"
-                placeholder="Ej: 5CD2348KLM"
-                value={numeroSerie}
-                onChange={(e) => setNumeroSerie(e.target.value)}
-                className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
-              />
-            </div>
-
-            {/* Estado de Conservación */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Estado de Conservación
-              </label>
-              <select
-                value={estadoConservacion}
-                onChange={(e) => setEstadoConservacion(e.target.value as EstadoConservacion)}
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
-              >
-                <option value="BUENO">BUENO (Operativo al 100%)</option>
-                <option value="REGULAR">REGULAR (Desgaste moderado)</option>
-                <option value="MALO">MALO (Falla operativa)</option>
-                <option value="EN_REPARACION">EN REPARACIÓN</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Oficina */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Oficina / Gerencia Asignada <span className="text-red-600">*</span>
-              </label>
-              <select
-                value={oficinaId}
-                onChange={(e) => setOficinaId(e.target.value ? Number(e.target.value) : '')}
-                required
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
-              >
-                <option value="">Seleccione oficina...</option>
-                {oficinas.map((of) => (
-                  <option key={of.id} value={of.id}>
-                    {of.sigla} - {of.nombre}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Trabajador Responsable */}
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Custodio / Responsable (Opcional)
-              </label>
-              <select
-                value={trabajadorId}
-                onChange={(e) => setTrabajadorId(e.target.value ? Number(e.target.value) : '')}
-                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
-              >
-                <option value="">Sin custodio asignado (En almacén / reserva)</option>
-                {trabajadores.map((tr) => (
-                  <option key={tr.id} value={tr.id}>
-                    {tr.nombre_completo} ({tr.cargo})
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {/* Fotografía del Bien (Opcional) */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Fotografía del Bien (Opcional)
-            </label>
-            <input
-              type="file"
-              ref={fileInputRef}
-              accept="image/*"
-              onChange={handlePhotoSelect}
-              className="hidden"
-            />
-            {photoPreview ? (
-              <div className="flex items-center gap-3 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
-                <img
-                  src={photoPreview}
-                  alt="Vista previa"
-                  className="w-16 h-16 rounded-lg object-cover border border-slate-200 shrink-0"
-                />
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-bold text-slate-800 truncate">
-                    {photoFile?.name || 'Foto seleccionada'}
-                  </p>
-                  {photoStats && (
-                    <p className="text-[11px] text-emerald-600 font-medium flex items-center gap-1 mt-0.5">
-                      <CheckCircle2 size={12} />
-                      <span>{photoStats}</span>
-                    </p>
-                  )}
-                  <div className="flex items-center gap-2 mt-1.5">
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="text-[11px] font-semibold text-blue-600 hover:text-blue-800"
-                    >
-                      Cambiar foto
-                    </button>
-                    <span className="text-slate-300">·</span>
-                    <button
-                      type="button"
-                      onClick={handleRemovePhoto}
-                      className="text-[11px] font-semibold text-red-600 hover:text-red-800"
-                    >
-                      Quitar
-                    </button>
-                  </div>
-                </div>
+            {/* Vista Previa Canvas de la Etiqueta 50x30 mm */}
+            <div className="bg-slate-900/5 rounded-2xl p-5 border border-slate-200/80 flex flex-col items-center">
+              <div className="w-full flex items-center justify-between text-xs text-slate-500 font-medium mb-3 px-1">
+                <span className="flex items-center gap-1.5 font-semibold text-slate-700">
+                  <Printer size={14} className="text-slate-600" />
+                  Vista previa de etiqueta térmica (XP-P323B)
+                </span>
+                <span className="font-mono text-[11px] bg-slate-200 px-2 py-0.5 rounded text-slate-700">
+                  50 × 30 mm (203 DPI)
+                </span>
               </div>
-            ) : (
-              <div
-                onClick={() => fileInputRef.current?.click()}
-                className="flex items-center justify-between p-3 bg-slate-50 hover:bg-slate-100/80 border border-dashed border-slate-300 hover:border-slate-400 rounded-lg cursor-pointer transition-colors"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 shadow-sm">
-                    <Camera size={16} />
-                  </div>
-                  <div>
-                    <p className="text-xs font-semibold text-slate-700">Subir fotografía del equipo</p>
-                    <p className="text-[10px] text-slate-400">JPG, PNG o WEBP · Se optimiza automáticamente a ~100 KB</p>
-                  </div>
-                </div>
+
+              <div className="p-3 bg-white rounded-xl shadow-lg border border-slate-200 flex items-center justify-center max-w-full overflow-x-auto">
+                <EtiquetaPatrimonialCanvas
+                  bien={registeredBien}
+                  onCanvasReady={(canvas) => setCanvasInstance(canvas)}
+                />
+              </div>
+
+              {printSuccess && (
+                <p className="mt-3 text-xs text-emerald-600 font-semibold flex items-center gap-1.5 animate-fade-in">
+                  <CheckCircle2 size={14} /> Enviando etiqueta a la impresora térmica...
+                </p>
+              )}
+            </div>
+
+            {/* Botones de Acción */}
+            <div className="space-y-3 pt-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <button
                   type="button"
-                  disabled={compressing}
-                  className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded shadow-sm"
+                  onClick={() => {
+                    if (canvasInstance) {
+                      printThermalLabel(canvasInstance);
+                      setPrintSuccess(true);
+                      setTimeout(() => setPrintSuccess(false), 3000);
+                    }
+                  }}
+                  className="w-full py-2.5 px-4 bg-slate-900 hover:bg-black text-white rounded-xl text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-all hover:shadow active:scale-[0.99]"
                 >
-                  {compressing ? 'Optimizando...' : 'Seleccionar'}
+                  <Printer size={16} />
+                  <span>Imprimir Etiqueta (50×30 mm)</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (canvasInstance) {
+                      downloadThermalLabel(canvasInstance, registeredBien.codigo_qr);
+                    }
+                  }}
+                  className="w-full py-2.5 px-4 bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 rounded-xl text-xs font-semibold flex items-center justify-center gap-2 shadow-sm transition-all"
+                >
+                  <FileDown size={16} />
+                  <span>Descargar PNG</span>
                 </button>
               </div>
-            )}
-          </div>
 
-          {/* Observaciones */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Observaciones o Notas Adicionales
-            </label>
-            <textarea
-              rows={2}
-              placeholder="Detalles sobre accesorios, estado físico o ubicación exacta..."
-              value={observaciones}
-              onChange={(e) => setObservaciones(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white resize-none"
-            />
-          </div>
+              <div className="flex items-center justify-between pt-3 border-t border-slate-200">
+                <button
+                  type="button"
+                  onClick={resetForm}
+                  className="px-4 py-2 text-xs font-semibold text-red-700 hover:text-red-800 hover:bg-red-50 rounded-lg flex items-center gap-1.5 transition-colors"
+                >
+                  <RefreshCw size={14} />
+                  <span>Registrar Otro Bien</span>
+                </button>
 
-          {/* Botones de acción */}
-          <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={loading}
-              className="px-4 py-2 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
-            >
-              Cancelar
-            </button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-5 py-2 text-xs font-bold text-white bg-red-700 hover:bg-red-800 rounded-lg shadow-sm transition-colors flex items-center gap-2 disabled:opacity-50"
-            >
-              {loading ? 'Guardando...' : 'Guardar y Registrar Bien'}
-            </button>
+                <button
+                  type="button"
+                  onClick={handleFullClose}
+                  className="px-4 py-2 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+                >
+                  Cerrar
+                </button>
+              </div>
+            </div>
           </div>
-        </form>
+        ) : (
+          /* ========================================================
+             FORMULARIO DE REGISTRO
+             ======================================================== */
+          <form onSubmit={handleSubmit} className="p-6 space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Código QR (Opcional - Se autogenera si se deja vacío) */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-semibold text-slate-700">
+                    Código QR / Etiqueta <span className="text-slate-400 font-normal">(Opcional)</span>
+                  </label>
+                  <span className="text-[10px] text-emerald-700 font-medium bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                    Autogenerado
+                  </span>
+                </div>
+                <div className="relative">
+                  <QrCode size={16} className="absolute left-3 top-2.5 text-slate-400" />
+                  <input
+                    type="text"
+                    placeholder="Vacío para autogenerar (ej. OTI-2026-0001)"
+                    value={codigoQr}
+                    onChange={(e) => setCodigoQr(e.target.value.toUpperCase())}
+                    className="w-full pl-9 pr-3 py-2 text-xs font-mono uppercase bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
+                  />
+                </div>
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Dejar vacío para generar automáticamente según la oficina seleccionada.
+                </p>
+              </div>
+
+              {/* Código Patrimonial */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Código Patrimonial SBN <span className="text-slate-400 font-normal">(Opcional)</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej: 7408.0500.0012"
+                  value={codigoPatrimonial}
+                  onChange={(e) => setCodigoPatrimonial(e.target.value)}
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
+                />
+              </div>
+            </div>
+
+            {/* Nombre */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Descripción / Nombre del Bien <span className="text-red-600">*</span>
+              </label>
+              <input
+                type="text"
+                placeholder="Ej: Laptop HP ProBook 450 G9 Intel Core i7"
+                value={nombre}
+                onChange={(e) => setNombre(e.target.value)}
+                required
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {/* Categoría */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Categoría <span className="text-red-600">*</span>
+                </label>
+                <select
+                  value={categoria}
+                  onChange={(e) => setCategoria(e.target.value)}
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
+                >
+                  <option value="Equipos de Cómputo">Equipos de Cómputo</option>
+                  <option value="Mobiliario">Mobiliario</option>
+                  <option value="Vehículos y Maquinaria">Vehículos y Maquinaria</option>
+                  <option value="Comunicaciones">Comunicaciones</option>
+                  <option value="Audio y Video">Audio y Video</option>
+                  <option value="Otros Activos">Otros Activos</option>
+                </select>
+              </div>
+
+              {/* Marca */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Marca <span className="text-slate-400 font-normal">(Opcional)</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej: HP, Dell, Lenovo"
+                  value={marca}
+                  onChange={(e) => setMarca(e.target.value)}
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
+                />
+              </div>
+
+              {/* Modelo */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Modelo <span className="text-slate-400 font-normal">(Opcional)</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej: ProBook 450 G9"
+                  value={modelo}
+                  onChange={(e) => setModelo(e.target.value)}
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* N.º de Serie */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Número de Serie <span className="text-slate-400 font-normal">(Opcional)</span>
+                </label>
+                <input
+                  type="text"
+                  placeholder="Ej: 5CD2348KLM"
+                  value={numeroSerie}
+                  onChange={(e) => setNumeroSerie(e.target.value)}
+                  className="w-full px-3 py-2 text-xs font-mono bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
+                />
+              </div>
+
+              {/* Estado de Conservación */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Estado de Conservación
+                </label>
+                <select
+                  value={estadoConservacion}
+                  onChange={(e) => setEstadoConservacion(e.target.value as EstadoConservacion)}
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
+                >
+                  <option value="BUENO">BUENO (Operativo al 100%)</option>
+                  <option value="REGULAR">REGULAR (Desgaste moderado)</option>
+                  <option value="MALO">MALO (Falla operativa)</option>
+                  <option value="EN_REPARACION">EN REPARACIÓN</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Oficina */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Oficina / Gerencia Asignada <span className="text-red-600">*</span>
+                </label>
+                <select
+                  value={oficinaId}
+                  onChange={(e) => setOficinaId(e.target.value ? Number(e.target.value) : '')}
+                  required
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
+                >
+                  <option value="">Seleccione oficina...</option>
+                  {oficinas.map((of) => (
+                    <option key={of.id} value={of.id}>
+                      {of.sigla} - {of.nombre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Trabajador Responsable */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Custodio / Responsable <span className="text-slate-400 font-normal">(Opcional)</span>
+                </label>
+                <select
+                  value={trabajadorId}
+                  onChange={(e) => setTrabajadorId(e.target.value ? Number(e.target.value) : '')}
+                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
+                >
+                  <option value="">Sin custodio asignado (En almacén / reserva)</option>
+                  {trabajadores.map((tr) => (
+                    <option key={tr.id} value={tr.id}>
+                      {tr.nombre_completo} ({tr.cargo})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Fotografía del Bien (Opcional) */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Fotografía del Bien <span className="text-slate-400 font-normal">(Opcional)</span>
+              </label>
+              <input
+                type="file"
+                ref={fileInputRef}
+                accept="image/*"
+                onChange={handlePhotoSelect}
+                className="hidden"
+              />
+              {photoPreview ? (
+                <div className="flex items-center gap-3 p-2.5 bg-slate-50 border border-slate-200 rounded-lg">
+                  <img
+                    src={photoPreview}
+                    alt="Vista previa"
+                    className="w-16 h-16 rounded-lg object-cover border border-slate-200 shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <p className="text-xs font-bold text-slate-800 truncate">
+                      {photoFile?.name || 'Foto seleccionada'}
+                    </p>
+                    {photoStats && (
+                      <p className="text-[11px] text-emerald-600 font-medium flex items-center gap-1 mt-0.5">
+                        <CheckCircle2 size={12} />
+                        <span>{photoStats}</span>
+                      </p>
+                    )}
+                    <div className="flex items-center gap-2 mt-1.5">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="text-[11px] font-semibold text-blue-600 hover:text-blue-800"
+                      >
+                        Cambiar foto
+                      </button>
+                      <span className="text-slate-300">·</span>
+                      <button
+                        type="button"
+                        onClick={handleRemovePhoto}
+                        className="text-[11px] font-semibold text-red-600 hover:text-red-800"
+                      >
+                        Quitar
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex items-center justify-between p-3 bg-slate-50 hover:bg-slate-100/80 border border-dashed border-slate-300 hover:border-slate-400 rounded-lg cursor-pointer transition-colors"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-slate-500 shadow-sm">
+                      <Camera size={16} />
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold text-slate-700">Subir fotografía del equipo</p>
+                      <p className="text-[10px] text-slate-400">JPG, PNG o WEBP · Se optimiza automáticamente a ~100 KB</p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={compressing}
+                    className="px-2.5 py-1 text-[11px] font-semibold bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 rounded shadow-sm"
+                  >
+                    {compressing ? 'Optimizando...' : 'Seleccionar'}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Observaciones */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Observaciones o Notas Adicionales <span className="text-slate-400 font-normal">(Opcional)</span>
+              </label>
+              <textarea
+                rows={2}
+                placeholder="Detalles sobre accesorios, estado físico o ubicación exacta..."
+                value={observaciones}
+                onChange={(e) => setObservaciones(e.target.value)}
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white resize-none"
+              />
+            </div>
+
+            {/* Botones de acción */}
+            <div className="flex items-center justify-end gap-3 pt-3 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={handleFullClose}
+                disabled={loading}
+                className="px-4 py-2 text-xs font-medium text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg transition-colors"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={loading}
+                className="px-5 py-2 text-xs font-bold text-white bg-red-700 hover:bg-red-800 rounded-lg shadow-sm transition-colors flex items-center gap-2 disabled:opacity-50"
+              >
+                {loading ? 'Guardando...' : 'Guardar y Generar Etiqueta'}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );

@@ -56,7 +56,7 @@ class KitController extends Controller
 
         $bienes = Bien::where('trabajador_id', $trabajador_id)
             ->where('estado_registro', 'ACTIVO')
-            ->with(['oficina:id,codigo,nombre,sigla', 'trabajador:id,dni,nombre_completo,cargo,oficina_id'])
+            ->with(['oficina:id,codigo,nombre,sigla,gerencia,subgerencia', 'trabajador:id,dni,nombre_completo,cargo,oficina_id'])
             ->get();
 
         return $this->successResponse([

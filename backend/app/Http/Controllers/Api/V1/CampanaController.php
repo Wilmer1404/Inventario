@@ -170,7 +170,7 @@ class CampanaController extends Controller
         $escaneosRecientes = VerificacionInventario::where('campana_id', $campanaId)
             ->with([
                 'bien:id,codigo_qr,nombre,categoria,foto_url,oficina_id,estado_registro',
-                'bien.oficina:id,nombre,sigla',
+                'bien.oficina:id,codigo,nombre,sigla,gerencia,subgerencia',
             ])
             ->latest('fecha_verificacion')
             ->take(5)

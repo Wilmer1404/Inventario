@@ -30,7 +30,7 @@ class ReporteController extends Controller
             : CampanaInventario::where('estado', 'ACTIVA')->orderBy('id', 'desc')->first();
 
         $query = Bien::with([
-            'oficina:id,codigo,nombre,sigla',
+            'oficina:id,codigo,nombre,sigla,gerencia,subgerencia',
             'trabajador:id,dni,nombre_completo,cargo,oficina_id',
         ])->where('estado_registro', 'ACTIVO');
 
@@ -96,6 +96,8 @@ class ReporteController extends Controller
                     'codigo' => $bien->oficina->codigo,
                     'nombre' => $bien->oficina->nombre,
                     'sigla' => $bien->oficina->sigla,
+                    'gerencia' => $bien->oficina->gerencia,
+                    'subgerencia' => $bien->oficina->subgerencia,
                 ] : null,
                 'trabajador' => $bien->trabajador ? [
                     'id' => $bien->trabajador->id,
@@ -136,7 +138,7 @@ class ReporteController extends Controller
             : CampanaInventario::where('estado', 'ACTIVA')->orderBy('id', 'desc')->first();
 
         $query = Bien::with([
-            'oficina:id,codigo,nombre,sigla',
+            'oficina:id,codigo,nombre,sigla,gerencia,subgerencia',
             'trabajador:id,dni,nombre_completo,cargo,oficina_id',
         ])->where('estado_registro', 'ACTIVO');
 

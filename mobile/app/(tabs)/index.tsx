@@ -16,6 +16,7 @@ import {
   QrCode,
   Layers,
   ChevronRight,
+  PlusCircle,
 } from 'lucide-react-native';
 import apiClient from '../../src/services/apiClient';
 import { authStore } from '../../src/store/authStore';
@@ -195,6 +196,24 @@ export default function DashboardScreen() {
             </View>
           </>
         )}
+
+        {/* Botón Destacado: Registrar Nuevo Bien */}
+        <TouchableOpacity
+          style={styles.newBienCard}
+          onPress={() => router.push('/bien/nuevo')}
+          activeOpacity={0.88}
+        >
+          <View style={styles.newBienIconBox}>
+            <PlusCircle size={22} color="#FFFFFF" />
+          </View>
+          <View style={styles.newBienTextContainer}>
+            <Text style={styles.newBienTitle}>Registrar Nuevo Bien</Text>
+            <Text style={styles.newBienSubtitle}>
+              Ingreso directo al catálogo con correlativo automático
+            </Text>
+          </View>
+          <ChevronRight size={18} color="#FFFFFF" />
+        </TouchableOpacity>
 
         {/* Fila de 2 Acciones Rápidas */}
         <View style={styles.actionsRow}>
@@ -591,5 +610,48 @@ const styles = StyleSheet.create({
   skeletonBlock: {
     backgroundColor: MARCONA_COLORS.slate200,
     borderRadius: 6,
+  },
+  newBienCard: {
+    backgroundColor: MARCONA_COLORS.red,
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+    ...Platform.select({
+      ios: {
+        shadowColor: MARCONA_COLORS.red,
+        shadowOffset: { width: 0, height: 3 },
+        shadowOpacity: 0.28,
+        shadowRadius: 5,
+      },
+      android: {
+        elevation: 3,
+      },
+    }),
+  },
+  newBienIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  newBienTextContainer: {
+    flex: 1,
+  },
+  newBienTitle: {
+    fontSize: 14.5,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  newBienSubtitle: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: 'rgba(255, 255, 255, 0.85)',
+    marginTop: 1,
   },
 });

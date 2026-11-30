@@ -150,17 +150,23 @@ class OficinaController extends Controller
             'nombre' => ['required', 'string', 'max:255'],
             'codigo' => ['nullable', 'string', 'max:20', 'unique:oficinas,codigo'],
             'sigla' => ['nullable', 'string', 'max:20'],
+            'gerencia' => ['nullable', 'string', 'max:150'],
+            'subgerencia' => ['nullable', 'string', 'max:150'],
             'activo' => ['nullable', 'boolean'],
         ]);
 
         $nombre = trim($validated['nombre']);
         $sigla = !empty($validated['sigla']) ? strtoupper(trim($validated['sigla'])) : self::generarSigla($nombre);
         $codigo = !empty($validated['codigo']) ? strtoupper(trim($validated['codigo'])) : self::generarCodigoUnico($sigla);
+        $gerencia = isset($validated['gerencia']) && trim((string) $validated['gerencia']) !== '' ? trim((string) $validated['gerencia']) : null;
+        $subgerencia = isset($validated['subgerencia']) && trim((string) $validated['subgerencia']) !== '' ? trim((string) $validated['subgerencia']) : null;
 
         $oficina = Oficina::create([
             'codigo' => $codigo,
             'nombre' => $nombre,
             'sigla' => $sigla,
+            'gerencia' => $gerencia,
+            'subgerencia' => $subgerencia,
             'activo' => $validated['activo'] ?? true,
         ]);
 
@@ -181,15 +187,27 @@ class OficinaController extends Controller
             'codigo' => ['sometimes', 'required', 'string', 'max:20', 'unique:oficinas,codigo,' . $oficina->id],
             'nombre' => ['sometimes', 'required', 'string', 'max:255'],
             'sigla' => ['sometimes', 'required', 'string', 'max:20'],
+            'gerencia' => ['nullable', 'string', 'max:150'],
+            'subgerencia' => ['nullable', 'string', 'max:150'],
             'activo' => ['nullable', 'boolean'],
         ]);
 
-        $oficina->update([
+        $dataToUpdate = [
             'codigo' => isset($validated['codigo']) ? trim($validated['codigo']) : $oficina->codigo,
             'nombre' => isset($validated['nombre']) ? trim($validated['nombre']) : $oficina->nombre,
             'sigla' => isset($validated['sigla']) ? strtoupper(trim($validated['sigla'])) : $oficina->sigla,
             'activo' => $validated['activo'] ?? $oficina->activo,
-        ]);
+        ];
+
+        if (array_key_exists('gerencia', $validated)) {
+            $dataToUpdate['gerencia'] = ($validated['gerencia'] !== null && trim((string) $validated['gerencia']) !== '') ? trim((string) $validated['gerencia']) : null;
+        }
+
+        if (array_key_exists('subgerencia', $validated)) {
+            $dataToUpdate['subgerencia'] = ($validated['subgerencia'] !== null && trim((string) $validated['subgerencia']) !== '') ? trim((string) $validated['subgerencia']) : null;
+        }
+
+        $oficina->update($dataToUpdate);
 
         $oficina->loadCount([
             'bienes' => fn ($q) => $q->where('estado_registro', 'ACTIVO'),

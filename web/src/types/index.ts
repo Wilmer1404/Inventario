@@ -31,6 +31,8 @@ export interface Oficina {
   codigo: string;
   nombre: string;
   sigla: string;
+  gerencia?: string | null;
+  subgerencia?: string | null;
   activo: boolean;
   bienes_count?: number;
   trabajadores_count?: number;

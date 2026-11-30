@@ -7,6 +7,8 @@ import {
   ScrollView,
   StyleSheet,
   Platform,
+  Switch,
+  ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -19,6 +21,8 @@ import {
   Server,
   Calendar,
   RefreshCw,
+  Printer,
+  Bluetooth,
 } from 'lucide-react-native';
 import apiClient from '../../src/services/apiClient';
 import { authStore } from '../../src/store/authStore';
@@ -26,11 +30,26 @@ import { clearAllCache } from '../../src/store/dataCache';
 import { EscudoMarcona } from '../../src/components/EscudoMarcona';
 import { CampanaInventario, User as UserType } from '../../src/types';
 import { MARCONA_COLORS } from '../../src/theme/styles';
+import {
+  getSavedPrinter,
+  getInvertPolarity,
+  setInvertPolarity,
+  printTestLabelTspl,
+  isBluetoothNativeAvailable,
+  type SavedPrinter,
+} from '../../src/services/bluetoothPrinter';
+import { BluetoothPrinterPickerModal } from '../../src/components/BluetoothPrinterPickerModal';
 
 export default function PerfilScreen() {
   const router = useRouter();
   const [user, setUser] = useState<UserType | null>(null);
   const [campana, setCampana] = useState<CampanaInventario | null>(null);
+
+  // Estados de Impresora Bluetooth
+  const [savedPrinter, setSavedPrinter] = useState<SavedPrinter | null>(null);
+  const [invertPolarity, setInvertPolarityState] = useState(false);
+  const [testingPrinter, setTestingPrinter] = useState(false);
+  const [pickerVisible, setPickerVisible] = useState(false);
 
   useEffect(() => {
     authStore.getUser().then((u) => {
@@ -45,6 +64,9 @@ export default function PerfilScreen() {
         }
       })
       .catch(() => {});
+
+    getSavedPrinter().then((p) => setSavedPrinter(p));
+    getInvertPolarity().then((inv) => setInvertPolarityState(inv));
   }, []);
 
   const [syncing, setSyncing] = useState(false);
@@ -69,6 +91,36 @@ export default function PerfilScreen() {
     } finally {
       setSyncing(false);
     }
+  };
+
+  const handlePrintTest = async () => {
+    if (!savedPrinter) {
+      setPickerVisible(true);
+      return;
+    }
+
+    if (!isBluetoothNativeAvailable()) {
+      Alert.alert(
+        'Modo Expo Go Detectado',
+        'La comunicación Bluetooth TSPL directa requiere el APK compilado instalado en el celular.'
+      );
+      return;
+    }
+
+    try {
+      setTestingPrinter(true);
+      await printTestLabelTspl(savedPrinter.id);
+      Alert.alert('Prueba Enviada', `Se envió la etiqueta de calibración 50×30 mm a ${savedPrinter.name}.`);
+    } catch (err: any) {
+      Alert.alert('Error de Conexión', err.message || 'No se pudo comunicar con la impresora.');
+    } finally {
+      setTestingPrinter(false);
+    }
+  };
+
+  const handleTogglePolarity = async (val: boolean) => {
+    setInvertPolarityState(val);
+    await setInvertPolarity(val);
   };
 
   const handleLogout = () => {
@@ -190,6 +242,82 @@ export default function PerfilScreen() {
           </View>
         </View>
 
+        {/* Impresora Térmica Bluetooth (50×30 mm) */}
+        <View style={styles.card}>
+          <Text style={styles.sectionHeader}>Impresora Térmica Bluetooth (50×30 mm)</Text>
+
+          {/* Estado de Impresora */}
+          <View style={styles.printerStatusRow}>
+            <View
+              style={[
+                styles.printerIconCircle,
+                savedPrinter ? styles.printerIconCircleActive : styles.printerIconCircleInactive,
+              ]}
+            >
+              <Printer
+                size={20}
+                color={savedPrinter ? MARCONA_COLORS.red : MARCONA_COLORS.slate400}
+              />
+            </View>
+            <View style={styles.printerInfoCol}>
+              <Text style={styles.printerNameText}>
+                {savedPrinter ? savedPrinter.name : 'Sin impresora vinculada'}
+              </Text>
+              <Text style={styles.printerMacText}>
+                {savedPrinter ? savedPrinter.id : 'Compatible con Xprinter XP-P323B (TSPL)'}
+              </Text>
+            </View>
+          </View>
+
+          {/* Botones Buscar/Cambiar e Imprimir Prueba */}
+          <View style={styles.printerButtonsRow}>
+            <TouchableOpacity
+              style={styles.printerActionBtn}
+              onPress={() => setPickerVisible(true)}
+              activeOpacity={0.8}
+            >
+              <Bluetooth size={15} color={MARCONA_COLORS.blue} />
+              <Text style={styles.printerActionBtnText}>
+                {savedPrinter ? 'Cambiar Impresora' : 'Vincular Impresora'}
+              </Text>
+            </TouchableOpacity>
+
+            {savedPrinter && (
+              <TouchableOpacity
+                style={[styles.printerActionBtn, styles.printerTestBtn]}
+                onPress={handlePrintTest}
+                disabled={testingPrinter}
+                activeOpacity={0.8}
+              >
+                {testingPrinter ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <>
+                    <Printer size={15} color="#FFFFFF" />
+                    <Text style={styles.printerTestBtnText}>Imprimir Prueba</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            )}
+          </View>
+
+          {/* Switch Invertir Contraste Térmico */}
+          <View style={styles.polarityRow}>
+            <View style={styles.polarityLeft}>
+              <Text style={styles.polarityTitle}>Invertir contraste térmico</Text>
+              <Text style={styles.polaritySubtitle}>
+                Activar si el cabezal térmico imprime en negativo
+              </Text>
+            </View>
+            <Switch
+              value={invertPolarity}
+              onValueChange={handleTogglePolarity}
+              trackColor={{ false: MARCONA_COLORS.slate200, true: '#BFDBFE' }}
+              thumbColor={invertPolarity ? MARCONA_COLORS.blue : '#FFFFFF'}
+            />
+          </View>
+        </View>
+
         {/* Configuración de API (Solo lectura) */}
         <View style={styles.card}>
           <Text style={styles.sectionHeader}>Conexión de API (Solo Lectura)</Text>
@@ -224,6 +352,13 @@ export default function PerfilScreen() {
           <Text style={styles.logoutText}>Cerrar Sesión Activa</Text>
         </TouchableOpacity>
       </ScrollView>
+
+      {/* Modal de búsqueda y selección de impresora Bluetooth */}
+      <BluetoothPrinterPickerModal
+        visible={pickerVisible}
+        onClose={() => setPickerVisible(false)}
+        onSelectPrinter={(p) => setSavedPrinter(p)}
+      />
     </SafeAreaView>
   );
 }
@@ -443,5 +578,93 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontSize: 14,
     marginLeft: 8,
+  },
+  printerStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 6,
+    marginBottom: 10,
+  },
+  printerIconCircle: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  printerIconCircleActive: {
+    backgroundColor: '#FEE2E2',
+  },
+  printerIconCircleInactive: {
+    backgroundColor: MARCONA_COLORS.slate100,
+  },
+  printerInfoCol: {
+    flex: 1,
+  },
+  printerNameText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: MARCONA_COLORS.slate800,
+  },
+  printerMacText: {
+    fontSize: 11,
+    color: MARCONA_COLORS.slate500,
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+    marginTop: 2,
+  },
+  printerButtonsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginBottom: 12,
+  },
+  printerActionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 10,
+    gap: 6,
+  },
+  printerActionBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: MARCONA_COLORS.blue,
+  },
+  printerTestBtn: {
+    backgroundColor: '#000000',
+    borderColor: '#000000',
+  },
+  printerTestBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  polarityRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: MARCONA_COLORS.slate100,
+  },
+  polarityLeft: {
+    flex: 1,
+    paddingRight: 10,
+  },
+  polarityTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: MARCONA_COLORS.slate800,
+  },
+  polaritySubtitle: {
+    fontSize: 10.5,
+    color: MARCONA_COLORS.slate400,
+    marginTop: 2,
   },
 });

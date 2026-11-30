@@ -25,6 +25,7 @@ import type { ApiResponse, Bien, Oficina, PaginationMeta, EstadoConservacion } f
 import TablePagination from '../components/TablePagination';
 import exportService from '../utils/exportService';
 import { compressImageFile } from '../utils/imageCompressor';
+import { EtiquetaTermicaModal } from '../components/EtiquetaTermicaModal';
 
 export const BienesPage: React.FC = () => {
   const { isAdmin } = useAuth();
@@ -63,6 +64,9 @@ export const BienesPage: React.FC = () => {
   const [bajaLoading, setBajaLoading] = useState(false);
   const [bajaError, setBajaError] = useState<string | null>(null);
   const [bajaSuccessMsg, setBajaSuccessMsg] = useState<string | null>(null);
+
+  // Modal de Etiqueta Térmica 50x30 mm
+  const [thermalModalBien, setThermalModalBien] = useState<Bien | null>(null);
 
   // Estados de fotografías
   const [enlargedPhotoUrl, setEnlargedPhotoUrl] = useState<string | null>(null);
@@ -113,6 +117,15 @@ export const BienesPage: React.FC = () => {
   useEffect(() => {
     fetchBienes();
   }, [debouncedSearch, selectedEstadoRegistro, selectedOficina, selectedEstado, selectedConservacion, selectedCategoria, currentPage]);
+
+  // Escuchar refresco reactivo desde el modal global de nuevo bien
+  useEffect(() => {
+    const handleRefresh = () => {
+      fetchBienes();
+    };
+    window.addEventListener('bienes:refresh', handleRefresh);
+    return () => window.removeEventListener('bienes:refresh', handleRefresh);
+  }, []);
 
   const fetchBienes = async () => {
     try {
@@ -291,16 +304,6 @@ export const BienesPage: React.FC = () => {
     }
   };
 
-  // Imprimir sticker individual
-  const handlePrintIndividualSticker = (bien: Bien) => {
-    exportService.exportLoteStickersQrPdf({
-      codes: [{ codigo: bien.codigo_qr, nombre: bien.nombre, oficina: bien.oficina?.sigla }],
-      format: 'termica',
-      includeEscudo: true,
-      includeTexto: true,
-      includeCodigo: true,
-    });
-  };
 
   // Pasar seleccionados al generador QR
   const handlePrintSelected = () => {
@@ -718,12 +721,12 @@ export const BienesPage: React.FC = () => {
                             <Eye size={15} />
                           </button>
 
-                          {/* Imprimir Sticker QR (solo Administrador, oculto si está de baja) */}
+                          {/* Imprimir Etiqueta Térmica 50x30 mm (solo Administrador, oculto si está de baja) */}
                           {isAdmin && !isBaja && (
                             <button
-                              onClick={() => handlePrintIndividualSticker(bien)}
-                              title="Imprimir sticker QR"
-                              className="p-1 hover:text-slate-800 hover:bg-slate-100 rounded transition-colors"
+                              onClick={() => setThermalModalBien(bien)}
+                              title="Imprimir Etiqueta Térmica (50×30 mm)"
+                              className="p-1 hover:text-slate-900 hover:bg-slate-200/70 rounded transition-colors"
                             >
                               <Printer size={15} />
                             </button>
@@ -929,11 +932,11 @@ export const BienesPage: React.FC = () => {
               <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
                 {isAdmin && (
                   <button
-                    onClick={() => handlePrintIndividualSticker(detailModalBien)}
-                    className="px-3 py-1.5 bg-blue-700 hover:bg-blue-800 text-white rounded-lg text-xs font-bold flex items-center gap-1.5"
+                    onClick={() => setThermalModalBien(detailModalBien)}
+                    className="px-3 py-1.5 bg-slate-900 hover:bg-black text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm"
                   >
                     <Printer size={14} />
-                    <span>Imprimir Sticker</span>
+                    <span>Imprimir Etiqueta (50×30 mm)</span>
                   </button>
                 )}
                 <button
@@ -1335,6 +1338,13 @@ export const BienesPage: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* Modal de Impresión de Etiqueta Térmica 50 × 30 mm */}
+      <EtiquetaTermicaModal
+        isOpen={Boolean(thermalModalBien)}
+        bien={thermalModalBien}
+        onClose={() => setThermalModalBien(null)}
+      />
     </div>
   );
 };

@@ -16,7 +16,7 @@ class StoreBienRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'codigo_qr' => ['required', 'string', 'unique:bienes,codigo_qr'],
+            'codigo_qr' => ['nullable', 'string', 'max:60', 'unique:bienes,codigo_qr'],
             'codigo_patrimonial' => ['nullable', 'string', 'max:50'],
             'tipo_gestion' => ['nullable', 'in:ACTIVO_UNICO,CONSUMIBLE'],
             'nombre' => ['required', 'string', 'max:255'],
@@ -27,6 +27,7 @@ class StoreBienRequest extends FormRequest
             'estado_conservacion' => ['nullable', 'in:BUENO,REGULAR,MALO,EN_REPARACION,BAJA'],
             'oficina_id' => ['required', 'exists:oficinas,id'],
             'trabajador_id' => ['nullable', 'exists:trabajadores,id'],
+            'foto_url' => ['nullable', 'string'],
             'observaciones' => ['nullable', 'string'],
         ];
     }

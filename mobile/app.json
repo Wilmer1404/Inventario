@@ -12,7 +12,9 @@
       "bundleIdentifier": "pe.gob.munimarcona.patrimonio",
       "infoPlist": {
         "NSCameraUsageDescription": "Patrimonio Marcona requiere acceso a la cámara para escanear códigos QR y capturar fotografías de los bienes patrimoniales.",
-        "NSPhotoLibraryUsageDescription": "Patrimonio Marcona requiere acceso a la galería para seleccionar fotografías de los bienes patrimoniales."
+        "NSPhotoLibraryUsageDescription": "Patrimonio Marcona requiere acceso a la galería para seleccionar fotografías de los bienes patrimoniales.",
+        "NSBluetoothAlwaysUsageDescription": "Patrimonio Marcona requiere Bluetooth para conectarse a la impresora térmica portátil XP-P323B e imprimir etiquetas de bienes.",
+        "NSBluetoothPeripheralUsageDescription": "Patrimonio Marcona requiere Bluetooth para conectarse a la impresora térmica XP-P323B."
       }
     },
     "android": {
@@ -28,8 +30,12 @@
         "android.permission.CAMERA",
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
-        "android.permission.CAMERA",
-        "android.permission.RECORD_AUDIO"
+        "android.permission.RECORD_AUDIO",
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_ADMIN",
+        "android.permission.BLUETOOTH_SCAN",
+        "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.ACCESS_FINE_LOCATION"
       ]
     },
     "web": {
@@ -48,6 +54,15 @@
         {
           "photosPermission": "Patrimonio Marcona requiere acceso a sus fotos para seleccionar fotografías de los bienes patrimoniales.",
           "cameraPermission": "Patrimonio Marcona requiere acceso a la cámara para capturar fotografías de los bienes patrimoniales."
+        }
+      ],
+      "expo-sharing",
+      [
+        "react-native-ble-plx",
+        {
+          "isBackgroundEnabled": false,
+          "modes": ["central"],
+          "bluetoothAlwaysPermission": "Patrimonio Marcona requiere Bluetooth para conectarse a la impresora térmica portátil XP-P323B e imprimir etiquetas de bienes."
         }
       ]
     ],
