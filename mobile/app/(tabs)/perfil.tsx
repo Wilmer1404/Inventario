@@ -34,6 +34,10 @@ import {
   getSavedPrinter,
   getInvertPolarity,
   setInvertPolarity,
+  getPrinterOffsetXMm,
+  setPrinterOffsetXMm,
+  getPrinterOffsetYMm,
+  setPrinterOffsetYMm,
   printTestLabelTspl,
   isBluetoothNativeAvailable,
   type SavedPrinter,
@@ -48,6 +52,8 @@ export default function PerfilScreen() {
   // Estados de Impresora Bluetooth
   const [savedPrinter, setSavedPrinter] = useState<SavedPrinter | null>(null);
   const [invertPolarity, setInvertPolarityState] = useState(false);
+  const [offsetXMm, setOffsetXMm] = useState<number>(0);
+  const [offsetYMm, setOffsetYMm] = useState<number>(0);
   const [testingPrinter, setTestingPrinter] = useState(false);
   const [pickerVisible, setPickerVisible] = useState(false);
 
@@ -67,6 +73,8 @@ export default function PerfilScreen() {
 
     getSavedPrinter().then((p) => setSavedPrinter(p));
     getInvertPolarity().then((inv) => setInvertPolarityState(inv));
+    getPrinterOffsetXMm().then((x) => setOffsetXMm(x));
+    getPrinterOffsetYMm().then((y) => setOffsetYMm(y));
   }, []);
 
   const [syncing, setSyncing] = useState(false);
@@ -109,7 +117,7 @@ export default function PerfilScreen() {
 
     try {
       setTestingPrinter(true);
-      await printTestLabelTspl(savedPrinter.id);
+      await printTestLabelTspl(savedPrinter.id, undefined, { offsetXMm, offsetYMm });
       Alert.alert('Prueba Enviada', `Se envió la etiqueta de calibración 50×30 mm a ${savedPrinter.name}.`);
     } catch (err: any) {
       Alert.alert('Error de Conexión', err.message || 'No se pudo comunicar con la impresora.');
@@ -121,6 +129,30 @@ export default function PerfilScreen() {
   const handleTogglePolarity = async (val: boolean) => {
     setInvertPolarityState(val);
     await setInvertPolarity(val);
+  };
+
+  const handleUpdateOffsetX = async (delta: number) => {
+    const newVal = Math.max(-15, Math.min(15, offsetXMm + delta));
+    setOffsetXMm(newVal);
+    await setPrinterOffsetXMm(newVal);
+  };
+
+  const handleSetOffsetX = async (val: number) => {
+    const clamped = Math.max(-15, Math.min(15, val));
+    setOffsetXMm(clamped);
+    await setPrinterOffsetXMm(clamped);
+  };
+
+  const handleUpdateOffsetY = async (delta: number) => {
+    const newVal = Math.max(-6, Math.min(6, offsetYMm + delta));
+    setOffsetYMm(newVal);
+    await setPrinterOffsetYMm(newVal);
+  };
+
+  const handleSetOffsetY = async (val: number) => {
+    const clamped = Math.max(-6, Math.min(6, val));
+    setOffsetYMm(clamped);
+    await setPrinterOffsetYMm(clamped);
   };
 
   const handleLogout = () => {
@@ -315,6 +347,163 @@ export default function PerfilScreen() {
               trackColor={{ false: MARCONA_COLORS.slate200, true: '#BFDBFE' }}
               thumbColor={invertPolarity ? MARCONA_COLORS.blue : '#FFFFFF'}
             />
+          </View>
+
+          {/* Calibración de Cabezal XP-P323B */}
+          <View style={styles.calibrationSection}>
+            <View style={styles.calibrationHeaderRow}>
+              <Text style={styles.calibrationTitle}>Calibración de Posición (XP-P323B)</Text>
+              <Text style={styles.calibrationSubtitle}>
+                Ajuste fino de márgenes para centrar en cabezal de 72 mm
+              </Text>
+            </View>
+
+            {/* Ajuste Horizontal (X mm) */}
+            <View style={styles.stepperControlRow}>
+              <View style={styles.stepperLabelCol}>
+                <Text style={styles.stepperLabel}>Ajuste Horizontal (X mm)</Text>
+                <Text style={styles.stepperSubtext}>
+                  {offsetXMm > 0
+                    ? `+${offsetXMm} mm (desplazado a la derecha)`
+                    : offsetXMm < 0
+                    ? `${offsetXMm} mm (desplazado a la izquierda)`
+                    : '0 mm (borde izquierdo estándar)'}
+                </Text>
+              </View>
+
+              <View style={styles.stepperActionGroup}>
+                <TouchableOpacity
+                  style={[styles.stepperBtn, offsetXMm <= -15 && styles.stepperBtnDisabled]}
+                  onPress={() => handleUpdateOffsetX(-1)}
+                  disabled={offsetXMm <= -15}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.stepperBtnText}>-</Text>
+                </TouchableOpacity>
+
+                <View style={styles.stepperValueBadge}>
+                  <Text style={styles.stepperValueText}>
+                    {offsetXMm >= 0 ? `+${offsetXMm}` : `${offsetXMm}`} mm
+                  </Text>
+                </View>
+
+                <TouchableOpacity
+                  style={[styles.stepperBtn, offsetXMm >= 15 && styles.stepperBtnDisabled]}
+                  onPress={() => handleUpdateOffsetX(1)}
+                  disabled={offsetXMm >= 15}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.stepperBtnText}>+</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Accesos rápidos Horizontal */}
+            <View style={styles.quickPresetsRow}>
+              <TouchableOpacity
+                style={[
+                  styles.quickPresetBtn,
+                  offsetXMm === 11 && styles.quickPresetBtnActive,
+                ]}
+                onPress={() => handleSetOffsetX(11)}
+                activeOpacity={0.7}
+              >
+                <Text
+                  style={[
+                    styles.quickPresetBtnText,
+                    offsetXMm === 11 && styles.quickPresetBtnTextActive,
+                  ]}
+                >
+                  +11 mm (XP-P323B)
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={[
+                  styles.quickPresetBtn,
+                  offsetXMm === 0 && styles.quickPresetBtnActive,
+                ]}
+                onPress={() => handleSetOffsetX(0)}
+                activeOpacity={0.7}
+              >
+                <Text
+                  style={[
+                    styles.quickPresetBtnText,
+                    offsetXMm === 0 && styles.quickPresetBtnTextActive,
+                  ]}
+                >
+                  0 mm
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Ajuste Vertical (Y mm) */}
+            <View style={styles.stepperControlRow}>
+              <View style={styles.stepperLabelCol}>
+                <Text style={styles.stepperLabel}>Ajuste Vertical (Y mm)</Text>
+                <Text style={styles.stepperSubtext}>
+                  {offsetYMm > 0
+                    ? `+${offsetYMm} mm (hacia abajo)`
+                    : offsetYMm < 0
+                    ? `${offsetYMm} mm (hacia arriba)`
+                    : '0 mm'}
+                </Text>
+              </View>
+
+              <View style={styles.stepperActionGroup}>
+                <TouchableOpacity
+                  style={[styles.stepperBtn, offsetYMm <= -6 && styles.stepperBtnDisabled]}
+                  onPress={() => handleUpdateOffsetY(-1)}
+                  disabled={offsetYMm <= -6}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.stepperBtnText}>-</Text>
+                </TouchableOpacity>
+
+                <View style={styles.stepperValueBadge}>
+                  <Text style={styles.stepperValueText}>
+                    {offsetYMm >= 0 ? `+${offsetYMm}` : `${offsetYMm}`} mm
+                  </Text>
+                </View>
+
+                <TouchableOpacity
+                  style={[styles.stepperBtn, offsetYMm >= 6 && styles.stepperBtnDisabled]}
+                  onPress={() => handleUpdateOffsetY(1)}
+                  disabled={offsetYMm >= 6}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.stepperBtnText}>+</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Accesos rápidos Vertical */}
+            <View style={styles.quickPresetsRow}>
+              <TouchableOpacity
+                style={[
+                  styles.quickPresetBtn,
+                  offsetYMm === 0 && styles.quickPresetBtnActive,
+                ]}
+                onPress={() => handleSetOffsetY(0)}
+                activeOpacity={0.7}
+              >
+                <Text
+                  style={[
+                    styles.quickPresetBtnText,
+                    offsetYMm === 0 && styles.quickPresetBtnTextActive,
+                  ]}
+                >
+                  0 mm (Centrado Y)
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Nota informativa XP-P323B */}
+            <View style={styles.calibNoteBox}>
+              <Text style={styles.calibNoteText}>
+                XP-P323B tiene cabezal de 72 mm y etiqueta de 50 mm centrada entre guías físicas. Si la etiqueta sale corrida a la izquierda recortando el escudo, usa <Text style={styles.calibNoteBold}>+11 mm (XP-P323B)</Text> para centrarla de inmediato sin recompilar el APK.
+              </Text>
+            </View>
           </View>
         </View>
 
@@ -666,5 +855,133 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     color: MARCONA_COLORS.slate400,
     marginTop: 2,
+  },
+  calibrationSection: {
+    paddingTop: 12,
+    marginTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: MARCONA_COLORS.slate100,
+  },
+  calibrationHeaderRow: {
+    marginBottom: 6,
+  },
+  calibrationTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: MARCONA_COLORS.slate800,
+  },
+  calibrationSubtitle: {
+    fontSize: 10.5,
+    color: MARCONA_COLORS.slate500,
+    marginTop: 2,
+  },
+  stepperControlRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: MARCONA_COLORS.slate50,
+    borderWidth: 1,
+    borderColor: MARCONA_COLORS.slate200,
+    borderRadius: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginTop: 8,
+  },
+  stepperLabelCol: {
+    flex: 1,
+  },
+  stepperLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: MARCONA_COLORS.slate800,
+  },
+  stepperSubtext: {
+    fontSize: 10,
+    color: MARCONA_COLORS.slate500,
+    marginTop: 1,
+  },
+  stepperActionGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  stepperBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: MARCONA_COLORS.white,
+    borderWidth: 1,
+    borderColor: MARCONA_COLORS.slate300,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepperBtnDisabled: {
+    opacity: 0.35,
+  },
+  stepperBtnText: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: MARCONA_COLORS.slate700,
+  },
+  stepperValueBadge: {
+    minWidth: 54,
+    paddingHorizontal: 6,
+    paddingVertical: 5,
+    backgroundColor: MARCONA_COLORS.white,
+    borderWidth: 1,
+    borderColor: MARCONA_COLORS.slate200,
+    borderRadius: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepperValueText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    fontFamily: Platform.OS === 'ios' ? 'Courier' : 'monospace',
+    color: MARCONA_COLORS.slate900,
+  },
+  quickPresetsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 6,
+    marginBottom: 4,
+  },
+  quickPresetBtn: {
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+    borderRadius: 6,
+    backgroundColor: MARCONA_COLORS.slate100,
+    borderWidth: 1,
+    borderColor: MARCONA_COLORS.slate200,
+  },
+  quickPresetBtnActive: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#93C5FD',
+  },
+  quickPresetBtnText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: MARCONA_COLORS.slate600,
+  },
+  quickPresetBtnTextActive: {
+    color: MARCONA_COLORS.blue,
+    fontWeight: '700',
+  },
+  calibNoteBox: {
+    marginTop: 10,
+    padding: 10,
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 8,
+  },
+  calibNoteText: {
+    fontSize: 10.5,
+    lineHeight: 15,
+    color: '#92400E',
+  },
+  calibNoteBold: {
+    fontWeight: '700',
+    color: '#78350F',
   },
 });

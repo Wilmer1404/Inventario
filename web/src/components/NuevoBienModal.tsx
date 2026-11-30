@@ -13,7 +13,13 @@ import apiClient from '../services/apiClient';
 import { compressImageFile } from '../utils/imageCompressor';
 import type { Oficina, Trabajador, EstadoConservacion, TipoGestionBien, ApiResponse, Bien } from '../types';
 import { EtiquetaPatrimonialCanvas } from './EtiquetaPatrimonialCanvas';
-import { printThermalLabel, downloadThermalLabel } from './EtiquetaTermicaModal';
+import {
+  getThermalCalibration,
+  printThermalLabel,
+  downloadThermalLabel,
+  type ThermalCalibration,
+} from '../utils/thermalPrint';
+import { ThermalCalibrationPanel } from './ThermalCalibrationPanel';
 
 interface NuevoBienModalProps {
   isOpen: boolean;
@@ -57,6 +63,7 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
   // Estado post-registro: éxito con vista previa de etiqueta
   const [registeredBien, setRegisteredBien] = useState<Bien | null>(null);
   const [canvasInstance, setCanvasInstance] = useState<HTMLCanvasElement | null>(null);
+  const [calibration, setCalibration] = useState<ThermalCalibration>(getThermalCalibration());
   const [printSuccess, setPrintSuccess] = useState(false);
 
   // Agrupar oficinas por Gerencia / Órgano Principal
@@ -351,6 +358,12 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
               )}
             </div>
 
+            {/* Calibración discreta para XP-P323B */}
+            <ThermalCalibrationPanel
+              calibration={calibration}
+              onChange={setCalibration}
+            />
+
             {/* Botones de Acción */}
             <div className="space-y-3 pt-2">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -358,7 +371,7 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
                   type="button"
                   onClick={() => {
                     if (canvasInstance) {
-                      printThermalLabel(canvasInstance);
+                      printThermalLabel(canvasInstance, calibration);
                       setPrintSuccess(true);
                       setTimeout(() => setPrintSuccess(false), 3000);
                     }

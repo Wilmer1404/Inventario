@@ -2,93 +2,22 @@ import React, { useState } from 'react';
 import { X, Printer, FileDown, CheckCircle2 } from 'lucide-react';
 import type { Bien } from '../types';
 import { EtiquetaPatrimonialCanvas } from './EtiquetaPatrimonialCanvas';
+import {
+  printThermalLabel,
+  downloadThermalLabel,
+  printThermalLabelDataUrl,
+  getThermalCalibration,
+  type ThermalCalibration,
+} from '../utils/thermalPrint';
+import { ThermalCalibrationPanel } from './ThermalCalibrationPanel';
+
+// Re-exportar funciones para compatibilidad
+export { printThermalLabel, downloadThermalLabel, printThermalLabelDataUrl };
 
 interface EtiquetaTermicaModalProps {
   isOpen: boolean;
   onClose: () => void;
   bien: Bien | null;
-}
-
-/**
- * Disparar impresión térmica directa (50 × 30 mm) vía iframe sin márgenes ni cabeceras
- */
-export function printThermalLabel(canvas: HTMLCanvasElement) {
-  const dataUrl = canvas.toDataURL('image/png');
-
-  // Eliminar iframe previo si existe
-  const oldIframe = document.getElementById('thermal-print-iframe');
-  if (oldIframe) {
-    oldIframe.remove();
-  }
-
-  const iframe = document.createElement('iframe');
-  iframe.id = 'thermal-print-iframe';
-  iframe.style.position = 'fixed';
-  iframe.style.right = '0';
-  iframe.style.bottom = '0';
-  iframe.style.width = '0';
-  iframe.style.height = '0';
-  iframe.style.border = '0';
-  document.body.appendChild(iframe);
-
-  const doc = iframe.contentWindow?.document;
-  if (!doc) return;
-
-  doc.open();
-  doc.write(`
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <title>Etiqueta ${Date.now()}</title>
-        <style>
-          @page {
-            size: 50mm 30mm;
-            margin: 0;
-          }
-          * {
-            box-sizing: border-box;
-            margin: 0;
-            padding: 0;
-          }
-          html, body {
-            width: 50mm;
-            height: 30mm;
-            margin: 0;
-            padding: 0;
-            background: #ffffff;
-            overflow: hidden;
-          }
-          img {
-            width: 50mm;
-            height: 30mm;
-            display: block;
-            image-rendering: -webkit-optimize-contrast;
-            image-rendering: crisp-edges;
-            image-rendering: pixelated;
-          }
-        </style>
-      </head>
-      <body>
-        <img src="${dataUrl}" onload="window.focus(); window.print();" />
-      </body>
-    </html>
-  `);
-  doc.close();
-
-  // Limpiar iframe tras la llamada de impresión
-  setTimeout(() => {
-    iframe.remove();
-  }, 4000);
-}
-
-/**
- * Descargar imagen PNG de la etiqueta 50 × 30 mm
- */
-export function downloadThermalLabel(canvas: HTMLCanvasElement, codigoQr: string) {
-  const link = document.createElement('a');
-  link.download = `${(codigoQr || 'etiqueta-50x30').trim().toUpperCase()}.png`;
-  link.href = canvas.toDataURL('image/png');
-  link.click();
 }
 
 export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
@@ -98,12 +27,13 @@ export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
 }) => {
   const [canvasInstance, setCanvasInstance] = useState<HTMLCanvasElement | null>(null);
   const [printSuccess, setPrintSuccess] = useState(false);
+  const [calibration, setCalibration] = useState<ThermalCalibration>(getThermalCalibration());
 
   if (!isOpen || !bien) return null;
 
   const handlePrint = () => {
     if (!canvasInstance) return;
-    printThermalLabel(canvasInstance);
+    printThermalLabel(canvasInstance, calibration);
     setPrintSuccess(true);
     setTimeout(() => setPrintSuccess(false), 3000);
   };
@@ -156,6 +86,12 @@ export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
               onCanvasReady={(c) => setCanvasInstance(c)}
             />
           </div>
+
+          {/* Calibración de Impresora Térmica */}
+          <ThermalCalibrationPanel
+            calibration={calibration}
+            onChange={setCalibration}
+          />
 
           {/* Resumen del Bien */}
           <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200/80 space-y-1.5 text-xs">

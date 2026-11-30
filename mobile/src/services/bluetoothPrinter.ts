@@ -5,6 +5,8 @@ import UPNG from 'upng-js';
 // Claves de almacenamiento persistente
 const STORAGE_PRINTER_KEY = '@marcona_printer:preferred';
 const STORAGE_POLARITY_KEY = '@marcona_printer:invert_polarity';
+const STORAGE_OFFSET_X_KEY = '@marcona_printer:offset_x_mm';
+const STORAGE_OFFSET_Y_KEY = '@marcona_printer:offset_y_mm';
 
 export interface SavedPrinter {
   id: string;
@@ -181,6 +183,46 @@ export async function setInvertPolarity(invert: boolean): Promise<void> {
   await AsyncStorage.setItem(STORAGE_POLARITY_KEY, invert ? 'true' : 'false');
 }
 
+export async function getPrinterOffsetXMm(): Promise<number> {
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_OFFSET_X_KEY);
+    if (raw !== null) {
+      const parsed = parseFloat(raw);
+      if (!isNaN(parsed)) {
+        return Math.max(-15, Math.min(15, parsed));
+      }
+    }
+    return 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function setPrinterOffsetXMm(val: number): Promise<void> {
+  const clamped = Math.max(-15, Math.min(15, val));
+  await AsyncStorage.setItem(STORAGE_OFFSET_X_KEY, String(clamped));
+}
+
+export async function getPrinterOffsetYMm(): Promise<number> {
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_OFFSET_Y_KEY);
+    if (raw !== null) {
+      const parsed = parseFloat(raw);
+      if (!isNaN(parsed)) {
+        return Math.max(-6, Math.min(6, parsed));
+      }
+    }
+    return 0;
+  } catch {
+    return 0;
+  }
+}
+
+export async function setPrinterOffsetYMm(val: number): Promise<void> {
+  const clamped = Math.max(-6, Math.min(6, val));
+  await AsyncStorage.setItem(STORAGE_OFFSET_Y_KEY, String(clamped));
+}
+
 // -------------------------------------------------------------
 // ESCANEO DE DISPOSITIVOS BLE
 // -------------------------------------------------------------
@@ -241,10 +283,17 @@ export async function scanPrinters(
 // -------------------------------------------------------------
 export function buildTsplFromPngBase64(
   pngBase64: string,
-  options?: { invertPolarity?: boolean; density?: number }
+  options?: {
+    invertPolarity?: boolean;
+    density?: number;
+    offsetXMm?: number;
+    offsetYMm?: number;
+  }
 ): Uint8Array {
   const invert = options?.invertPolarity ?? false;
   const density = options?.density ?? 8;
+  const offsetXMm = Math.max(-15, Math.min(15, options?.offsetXMm ?? 0));
+  const offsetYMm = Math.max(-6, Math.min(6, options?.offsetYMm ?? 0));
 
   // 1. Decodificar PNG usando UPNG (JS puro)
   const rawBytes = base64ToUint8Array(pngBase64);
@@ -307,12 +356,22 @@ export function buildTsplFromPngBase64(
     }
   }
 
-  // 5. Ensamblar trama TSPL completa
+  // 5. Ensamblar trama TSPL completa con compensación de cabezal (203 DPI: 8 dots/mm)
+  // En impresoras con cabezal de 72 mm (como XP-P323B) con etiqueta de 50 mm centrada:
+  // offsetXMm = +11 desplaza la referencia 88 dots a la derecha, centrando la impresión en el rollo.
+  const dotsX = Math.round(offsetXMm * 8);
+  const dotsY = Math.round(offsetYMm * 8);
+  const refX = Math.max(0, dotsX);
+  const refY = Math.max(0, dotsY);
+  const shiftCmd = dotsY < 0 ? `SHIFT ${dotsY}\r\n` : '';
+  const sizeWidth = Math.max(50, Math.min(72, Math.round(50 + Math.max(0, offsetXMm))));
+
   const headerStr =
-    `SIZE 50 mm,30 mm\r\n` +
+    `SIZE ${sizeWidth} mm,30 mm\r\n` +
     `GAP 2 mm,0 mm\r\n` +
     `DIRECTION 1,0\r\n` +
-    `REFERENCE 0,0\r\n` +
+    `REFERENCE ${refX},${refY}\r\n` +
+    shiftCmd +
     `DENSITY ${density}\r\n` +
     `CLS\r\n` +
     `BITMAP 0,0,${bytesPerRow},${targetHeight},0,`;
@@ -472,13 +531,31 @@ export async function printTsplData(
 // -------------------------------------------------------------
 export async function printTestLabelTspl(
   printerId: string,
-  onProgress?: (msg: string) => void
+  onProgress?: (msg: string) => void,
+  calibration?: { offsetXMm?: number; offsetYMm?: number }
 ): Promise<void> {
+  const offsetXMm =
+    calibration?.offsetXMm !== undefined
+      ? calibration.offsetXMm
+      : await getPrinterOffsetXMm();
+  const offsetYMm =
+    calibration?.offsetYMm !== undefined
+      ? calibration.offsetYMm
+      : await getPrinterOffsetYMm();
+
+  const dotsX = Math.round(offsetXMm * 8);
+  const dotsY = Math.round(offsetYMm * 8);
+  const refX = Math.max(0, dotsX);
+  const refY = Math.max(0, dotsY);
+  const shiftCmd = dotsY < 0 ? `SHIFT ${dotsY}\r\n` : '';
+  const sizeWidth = Math.max(50, Math.min(72, Math.round(50 + Math.max(0, offsetXMm))));
+
   const testTspl =
-    `SIZE 50 mm,30 mm\r\n` +
+    `SIZE ${sizeWidth} mm,30 mm\r\n` +
     `GAP 2 mm,0 mm\r\n` +
     `DIRECTION 1,0\r\n` +
-    `REFERENCE 0,0\r\n` +
+    `REFERENCE ${refX},${refY}\r\n` +
+    shiftCmd +
     `DENSITY 8\r\n` +
     `CLS\r\n` +
     `BOX 12,12,388,228,3\r\n` +

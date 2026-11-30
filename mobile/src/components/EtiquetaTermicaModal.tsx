@@ -29,6 +29,8 @@ import { buildThermalLabelHtml } from '../utils/thermalLabelAssets';
 import {
   getSavedPrinter,
   getInvertPolarity,
+  getPrinterOffsetXMm,
+  getPrinterOffsetYMm,
   buildTsplFromPngBase64,
   printTsplData,
   isBluetoothNativeAvailable,
@@ -95,8 +97,16 @@ export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
       });
 
       setBluetoothStatus('Generando trama TSPL (400×240)...');
-      const invert = await getInvertPolarity();
-      const tsplPayload = buildTsplFromPngBase64(pngBase64, { invertPolarity: invert });
+      const [invert, offsetXMm, offsetYMm] = await Promise.all([
+        getInvertPolarity(),
+        getPrinterOffsetXMm(),
+        getPrinterOffsetYMm(),
+      ]);
+      const tsplPayload = buildTsplFromPngBase64(pngBase64, {
+        invertPolarity: invert,
+        offsetXMm,
+        offsetYMm,
+      });
 
       await printTsplData(targetPrinter.id, tsplPayload, (progressMsg) => {
         setBluetoothStatus(progressMsg);
