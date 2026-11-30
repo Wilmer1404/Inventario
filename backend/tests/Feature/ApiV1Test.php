@@ -10,6 +10,7 @@ use App\Models\Trabajador;
 use App\Models\User;
 use App\Models\VerificacionInventario;
 use Database\Seeders\MarconaSeeder;
+use Database\Seeders\UnidadesOrganicasMarconaSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -1514,6 +1515,63 @@ class ApiV1Test extends TestCase
         $resBienManual->assertStatus(201)
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.codigo_qr', 'MANUAL-CUSTOM-999');
+    }
+
+    public function test_unidades_organicas_seeder_idempotente_and_oficinas_catalog(): void
+    {
+        // 1. Ejecutar el seeder dos veces consecutivas (idempotencia)
+        $this->seed(UnidadesOrganicasMarconaSeeder::class);
+        $this->seed(UnidadesOrganicasMarconaSeeder::class);
+
+        // 2. Verificar que existen las 42 siglas únicas sin duplicados
+        $siglasEsperadas = [
+            'ALC', 'GM', 'PPM', 'OII', 'OGACGD', 'OTDA', 'MDP', 'IMG', 'OGAJ', 'OGA',
+            'RRHH', 'OACPSG', 'TES', 'CONT', 'OTI', 'OGPP', 'OPMGP', 'OPMI', 'GAT', 'SGRROC',
+            'SGFTA', 'SGEC', 'GDE', 'SGLCT', 'SGAPAI', 'GDTI', 'SGOPU', 'SGOPR', 'SGPUC',
+            'SGFIP', 'SGEP', 'GSMGA', 'SGRCC', 'SGLPAV', 'SGGA', 'SGSTSV', 'SGGRD', 'GDS',
+            'SGSPS', 'SGCDPC', 'SEMSEEM', 'SEMAPAM',
+        ];
+
+        foreach ($siglasEsperadas as $sigla) {
+            $count = Oficina::where('sigla', $sigla)->count();
+            $this->assertEquals(1, $count, "La sigla {$sigla} debe existir exactamente una vez.");
+        }
+
+        // 3. OTI tiene gerencia y subgerencia correctas
+        $oti = Oficina::where('sigla', 'OTI')->first();
+        $this->assertNotNull($oti);
+        $this->assertEquals('Oficina General de Administración', $oti->gerencia);
+        $this->assertEquals('Oficina de Tecnología de la Información', $oti->subgerencia);
+
+        // 4. Crear un bien en SGOPU sin codigo_qr genera SGOPU-{AÑO}-0001
+        $admin = User::where('rol', 'ADMIN')->first();
+        $sgopu = Oficina::where('sigla', 'SGOPU')->first();
+        $this->assertNotNull($sgopu);
+
+        $anio = date('Y');
+        $resBien = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/bienes', [
+                'nombre' => 'Estación Total Topográfica',
+                'categoria' => 'Equipos de Medición',
+                'marca' => 'Leica',
+                'oficina_id' => $sgopu->id,
+            ]);
+
+        $resBien->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.codigo_qr', "SGOPU-{$anio}-0001")
+            ->assertJsonPath('data.oficina.sigla', 'SGOPU');
+
+        // 5. GET /api/v1/oficinas (sin page) devuelve todas las oficinas registradas (>= 42)
+        $resOficinas = $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/oficinas');
+
+        $resOficinas->assertStatus(200)
+            ->assertJsonPath('success', true);
+
+        $data = $resOficinas->json('data');
+        $this->assertIsArray($data);
+        $this->assertGreaterThanOrEqual(42, count($data));
     }
 }
 

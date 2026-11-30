@@ -71,11 +71,27 @@ export async function buildThermalLabelHtml(bien: Bien): Promise<string> {
     'OFICINA MUNICIPAL'
   ).toUpperCase();
 
-  const subgerenciaTexto = (
-    bien.oficina?.subgerencia ||
-    bien.oficina?.sigla ||
-    ''
-  ).toUpperCase();
+  let subgerenciaTexto = '';
+  if (bien.oficina?.subgerencia && bien.oficina.subgerencia.trim() !== '') {
+    subgerenciaTexto = bien.oficina.subgerencia.trim().toUpperCase();
+  } else {
+    const sigla = (bien.oficina?.sigla || '').trim().toUpperCase();
+    if (sigla === 'SEMSEEM' || sigla === 'SEMAPAM') {
+      subgerenciaTexto = sigla;
+    } else {
+      subgerenciaTexto = 'DESPACHO PRINCIPAL';
+    }
+  }
+
+  const getSideColInlineStyle = (len: number): string => {
+    if (len > 55) {
+      return 'font-size: 3.1pt; line-height: 1.05;';
+    }
+    if (len > 35) {
+      return 'font-size: 3.6pt; line-height: 1.10;';
+    }
+    return 'font-size: 4.4pt; line-height: 1.15;';
+  };
 
   let compText = (bien.nombre || '').toUpperCase();
   if (compText.length > 36) {
@@ -244,9 +260,9 @@ export async function buildThermalLabelHtml(bien: Bien): Promise<string> {
     </div>
 
     <div class="middle-row">
-      <div class="side-col">${gerenciaTexto}</div>
+      <div class="side-col" style="${getSideColInlineStyle(gerenciaTexto.length)}">${gerenciaTexto}</div>
       <div class="qr-col">${qrSvg}</div>
-      <div class="side-col">${subgerenciaTexto}</div>
+      <div class="side-col" style="${getSideColInlineStyle(subgerenciaTexto.length)}">${subgerenciaTexto}</div>
     </div>
 
     <div class="capsule-box">

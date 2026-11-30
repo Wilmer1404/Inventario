@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Search,
@@ -59,6 +59,54 @@ export const BienesPage: React.FC = () => {
   // Modales
   const [detailModalBien, setDetailModalBien] = useState<Bien | null>(null);
   const [editModalBien, setEditModalBien] = useState<Bien | null>(null);
+  const [editGerencia, setEditGerencia] = useState<string>('');
+
+  // Agrupar oficinas por Gerencia / Órgano Principal
+  const gerenciasMap = useMemo(() => {
+    const map = new Map<string, Oficina[]>();
+    oficinas.forEach((of) => {
+      const gKey = (of.gerencia || of.nombre).trim();
+      if (!map.has(gKey)) {
+        map.set(gKey, []);
+      }
+      map.get(gKey)!.push(of);
+    });
+    return map;
+  }, [oficinas]);
+
+  const listaGerencias = useMemo(() => {
+    return Array.from(gerenciasMap.keys());
+  }, [gerenciasMap]);
+
+  const editSubunidades = useMemo(() => {
+    if (!editGerencia) return [];
+    const list = gerenciasMap.get(editGerencia) || [];
+    return [...list].sort((a, b) => {
+      const aIsMain = !a.subgerencia || a.subgerencia.trim() === '' || a.nombre === a.gerencia;
+      const bIsMain = !b.subgerencia || b.subgerencia.trim() === '' || b.nombre === b.gerencia;
+      if (aIsMain && !bIsMain) return -1;
+      if (!aIsMain && bIsMain) return 1;
+      return a.nombre.localeCompare(b.nombre);
+    });
+  }, [editGerencia, gerenciasMap]);
+
+  const handleEditGerenciaChange = (nuevaGerencia: string) => {
+    setEditGerencia(nuevaGerencia);
+    const subs = gerenciasMap.get(nuevaGerencia) || [];
+    if (subs.length === 1) {
+      if (editModalBien) {
+        setEditModalBien({ ...editModalBien, oficina_id: subs[0].id });
+      }
+    } else if (subs.length > 1) {
+      const exists = subs.find((o) => o.id === editModalBien?.oficina_id);
+      if (!exists) {
+        const main = subs.find((o) => !o.subgerencia || o.subgerencia.trim() === '') || subs[0];
+        if (editModalBien) {
+          setEditModalBien({ ...editModalBien, oficina_id: main.id });
+        }
+      }
+    }
+  };
   const [bajaModalBien, setBajaModalBien] = useState<Bien | null>(null);
   const [motivoBajaInput, setMotivoBajaInput] = useState('');
   const [bajaLoading, setBajaLoading] = useState(false);
@@ -197,6 +245,8 @@ export const BienesPage: React.FC = () => {
 
   const handleOpenEditModal = (bien: Bien) => {
     setEditModalBien(bien);
+    const of = oficinas.find((o) => o.id === bien.oficina_id);
+    setEditGerencia(of ? (of.gerencia || of.nombre).trim() : '');
     setEditPhotoFile(null);
     setEditPhotoPreview(bien.foto_url || null);
     setEditPhotoStats(null);
@@ -385,11 +435,18 @@ export const BienesPage: React.FC = () => {
               className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-red-500"
             >
               <option value="TODOS">Todas las oficinas</option>
-              {oficinas.map((of) => (
-                <option key={of.id} value={of.id}>
-                  {of.sigla} - {of.nombre}
-                </option>
-              ))}
+              {listaGerencias.map((g) => {
+                const subs = gerenciasMap.get(g) || [];
+                return (
+                  <optgroup key={g} label={g}>
+                    {subs.map((of) => (
+                      <option key={of.id} value={of.id}>
+                        {of.sigla} - {of.nombre}
+                      </option>
+                    ))}
+                  </optgroup>
+                );
+              })}
             </select>
           </div>
 
@@ -1047,43 +1104,83 @@ export const BienesPage: React.FC = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Conservación</label>
+                <select
+                  value={editModalBien.estado_conservacion}
+                  onChange={(e) =>
+                    setEditModalBien({
+                      ...editModalBien,
+                      estado_conservacion: e.target.value as EstadoConservacion,
+                    })
+                  }
+                  className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white"
+                >
+                  <option value="BUENO">BUENO</option>
+                  <option value="REGULAR">REGULAR</option>
+                  <option value="MALO">MALO</option>
+                  <option value="EN_REPARACION">EN REPARACIÓN</option>
+                </select>
+              </div>
+
+              {/* Selector en Cascada: Gerencia / Órgano Principal y Subgerencia / Oficina */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-600 font-semibold mb-1">Conservación</label>
+                  <label className="block text-slate-600 font-semibold mb-1">
+                    Gerencia / Órgano Principal
+                  </label>
                   <select
-                    value={editModalBien.estado_conservacion}
-                    onChange={(e) =>
-                      setEditModalBien({
-                        ...editModalBien,
-                        estado_conservacion: e.target.value as EstadoConservacion,
-                      })
-                    }
-                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white"
+                    value={editGerencia}
+                    onChange={(e) => handleEditGerenciaChange(e.target.value)}
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white text-xs"
                   >
-                    <option value="BUENO">BUENO</option>
-                    <option value="REGULAR">REGULAR</option>
-                    <option value="MALO">MALO</option>
-                    <option value="EN_REPARACION">EN REPARACIÓN</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-slate-600 font-semibold mb-1">Oficina</label>
-                  <select
-                    value={editModalBien.oficina_id || ''}
-                    onChange={(e) =>
-                      setEditModalBien({
-                        ...editModalBien,
-                        oficina_id: Number(e.target.value),
-                      })
-                    }
-                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white"
-                  >
-                    {oficinas.map((of) => (
-                      <option key={of.id} value={of.id}>
-                        {of.sigla} - {of.nombre}
+                    <option value="">Seleccione gerencia...</option>
+                    {listaGerencias.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
                       </option>
                     ))}
                   </select>
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">
+                    Subgerencia / Oficina
+                  </label>
+                  {editSubunidades.length === 1 ? (
+                    <div className="px-3 py-1.5 border border-emerald-200 rounded-lg bg-emerald-50 text-emerald-800 text-xs flex flex-col justify-center min-h-[34px]">
+                      <span className="font-semibold truncate">
+                        {editSubunidades[0].nombre} ({editSubunidades[0].sigla})
+                      </span>
+                      <span className="text-[10px] text-emerald-600">
+                        Despacho único · Sigla: {editSubunidades[0].sigla}
+                      </span>
+                    </div>
+                  ) : (
+                    <select
+                      value={editModalBien.oficina_id || ''}
+                      onChange={(e) =>
+                        setEditModalBien({
+                          ...editModalBien,
+                          oficina_id: Number(e.target.value),
+                        })
+                      }
+                      disabled={editSubunidades.length === 0}
+                      className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white text-xs disabled:bg-slate-100 disabled:text-slate-400"
+                    >
+                      <option value="">Seleccione subgerencia...</option>
+                      {editSubunidades.map((sub) => {
+                        const isMain = !sub.subgerencia || sub.subgerencia.trim() === '' || sub.nombre === sub.gerencia;
+                        const label = isMain
+                          ? `Despacho Principal (${sub.gerencia || sub.nombre}) [${sub.sigla}]`
+                          : `${sub.subgerencia || sub.nombre} [${sub.sigla}]`;
+                        return (
+                          <option key={sub.id} value={sub.id}>
+                            {label}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  )}
                 </div>
               </div>
 

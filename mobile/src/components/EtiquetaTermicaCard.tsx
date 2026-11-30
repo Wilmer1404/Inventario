@@ -42,11 +42,26 @@ export const EtiquetaTermicaCard: React.FC<EtiquetaTermicaCardProps> = ({ bien }
     'OFICINA MUNICIPAL'
   ).toUpperCase();
 
-  const textoSubgerencia = (
-    bien.oficina?.subgerencia ||
-    bien.oficina?.sigla ||
-    ''
-  ).toUpperCase();
+  const textoSubgerencia = useMemo(() => {
+    if (bien.oficina?.subgerencia && bien.oficina.subgerencia.trim() !== '') {
+      return bien.oficina.subgerencia.trim().toUpperCase();
+    }
+    const sigla = (bien.oficina?.sigla || '').trim().toUpperCase();
+    if (sigla === 'SEMSEEM' || sigla === 'SEMAPAM') {
+      return sigla;
+    }
+    return 'DESPACHO PRINCIPAL';
+  }, [bien.oficina]);
+
+  const getSideColumnTextStyle = (len: number) => {
+    if (len > 55) {
+      return styles.sideColumnTextSmall;
+    }
+    if (len > 35) {
+      return styles.sideColumnTextMedium;
+    }
+    return styles.sideColumnText;
+  };
 
   let compText = (bien.nombre || '').toUpperCase();
   if (compText.length > 34) {
@@ -71,7 +86,11 @@ export const EtiquetaTermicaCard: React.FC<EtiquetaTermicaCardProps> = ({ bien }
       {/* 2. Zona Central: 3 Columnas (Gerencia | QR | Subgerencia) */}
       <View style={styles.middleRow}>
         <View style={styles.sideColumn}>
-          <Text style={styles.sideColumnText} numberOfLines={3} ellipsizeMode="tail">
+          <Text
+            style={[styles.sideColumnBase, getSideColumnTextStyle(textoGerencia.length)]}
+            numberOfLines={5}
+            ellipsizeMode="tail"
+          >
             {textoGerencia}
           </Text>
         </View>
@@ -93,7 +112,11 @@ export const EtiquetaTermicaCard: React.FC<EtiquetaTermicaCardProps> = ({ bien }
         </View>
 
         <View style={styles.sideColumn}>
-          <Text style={styles.sideColumnText} numberOfLines={3} ellipsizeMode="tail">
+          <Text
+            style={[styles.sideColumnBase, getSideColumnTextStyle(textoSubgerencia.length)]}
+            numberOfLines={5}
+            ellipsizeMode="tail"
+          >
             {textoSubgerencia}
           </Text>
         </View>
@@ -188,12 +211,22 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 3,
   },
-  sideColumnText: {
+  sideColumnBase: {
     color: '#000000',
-    fontSize: 8.5,
     fontWeight: '800',
     textAlign: 'center',
+  },
+  sideColumnText: {
+    fontSize: 8.5,
     lineHeight: 11,
+  },
+  sideColumnTextMedium: {
+    fontSize: 7.2,
+    lineHeight: 9.5,
+  },
+  sideColumnTextSmall: {
+    fontSize: 6.2,
+    lineHeight: 8.2,
   },
   qrColumn: {
     width: 76,

@@ -45,7 +45,7 @@ function binarizeRegion(
   }
 }
 
-// Ajuste automático de texto en múltiples líneas
+// Ajuste automático de texto en múltiples líneas con truncado seguro en última línea
 function wrapText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -60,18 +60,47 @@ function wrapText(
   for (let i = 1; i < words.length; i++) {
     const word = words[i];
     const width = ctx.measureText(currentLine + ' ' + word).width;
-    if (width < maxWidth) {
+    if (width <= maxWidth) {
       currentLine += ' ' + word;
     } else {
       lines.push(currentLine);
       currentLine = word;
       if (lines.length === maxLines - 1) {
-        break;
+        const remaining = words.slice(i).join(' ');
+        let lastLine = remaining;
+        while (ctx.measureText(lastLine).width > maxWidth && lastLine.length > 4) {
+          lastLine = lastLine.slice(0, -4) + '...';
+        }
+        lines.push(lastLine);
+        return lines;
       }
     }
   }
   lines.push(currentLine);
   return lines;
+}
+
+// Escalado dinámico de tipografía para nombres de oficinas/subgerencias largas
+function getColumnTypography(textLength: number): { font: string; lineHeight: number; maxLines: number } {
+  if (textLength > 55) {
+    return {
+      font: 'bold 12px Arial, Helvetica, sans-serif',
+      lineHeight: 15,
+      maxLines: 5,
+    };
+  }
+  if (textLength > 35) {
+    return {
+      font: 'bold 14px Arial, Helvetica, sans-serif',
+      lineHeight: 18,
+      maxLines: 5,
+    };
+  }
+  return {
+    font: 'bold 16.5px Arial, Helvetica, sans-serif',
+    lineHeight: 22,
+    maxLines: 4,
+  };
 }
 
 // Dibujar líneas centradas verticalmente
@@ -238,20 +267,28 @@ export const EtiquetaPatrimonialCanvas: React.FC<EtiquetaPatrimonialCanvasProps>
         'OFICINA MUNICIPAL'
       ).toUpperCase();
 
-      ctx.font = 'bold 17px Arial, Helvetica, sans-serif';
-      const lineasGerencia = wrapText(ctx, textoGerencia, 260, 4);
-      drawCenteredLines(ctx, lineasGerencia, 166, 177, 24);
+      const typoGerencia = getColumnTypography(textoGerencia.length);
+      ctx.font = typoGerencia.font;
+      const lineasGerencia = wrapText(ctx, textoGerencia, 250, typoGerencia.maxLines);
+      drawCenteredLines(ctx, lineasGerencia, 166, 177, typoGerencia.lineHeight);
 
-      // 8. Zona Central Derecha: Subgerencia (o sigla de oficina)
-      const textoSubgerencia = (
-        bien.oficina?.subgerencia ||
-        bien.oficina?.sigla ||
-        ''
-      ).toUpperCase();
+      // 8. Zona Central Derecha: Subgerencia (o DESPACHO PRINCIPAL)
+      let textoSubgerencia = '';
+      if (bien.oficina?.subgerencia && bien.oficina.subgerencia.trim() !== '') {
+        textoSubgerencia = bien.oficina.subgerencia.trim().toUpperCase();
+      } else {
+        const sigla = (bien.oficina?.sigla || '').trim().toUpperCase();
+        if (sigla === 'SEMSEEM' || sigla === 'SEMAPAM') {
+          textoSubgerencia = sigla;
+        } else {
+          textoSubgerencia = 'DESPACHO PRINCIPAL';
+        }
+      }
 
-      ctx.font = 'bold 17px Arial, Helvetica, sans-serif';
-      const lineasSubgerencia = wrapText(ctx, textoSubgerencia, 260, 4);
-      drawCenteredLines(ctx, lineasSubgerencia, 634, 177, 24);
+      const typoSubgerencia = getColumnTypography(textoSubgerencia.length);
+      ctx.font = typoSubgerencia.font;
+      const lineasSubgerencia = wrapText(ctx, textoSubgerencia, 250, typoSubgerencia.maxLines);
+      drawCenteredLines(ctx, lineasSubgerencia, 634, 177, typoSubgerencia.lineHeight);
 
       // 9. Cápsula de Componente (debajo del QR, centrado)
       ctx.fillStyle = '#FFFFFF';

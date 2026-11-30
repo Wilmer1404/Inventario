@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   View,
   Text,
@@ -27,6 +27,7 @@ import {
   X,
   Check,
   Printer,
+  Search,
 } from 'lucide-react-native';
 import apiClient from '../../src/services/apiClient';
 import { compressMobileImage, uploadBienFoto } from '../../src/utils/imageCompressor';
@@ -55,7 +56,10 @@ export default function NuevoBienScreen() {
   // Relaciones
   const [oficinas, setOficinas] = useState<Oficina[]>([]);
   const [selectedOficina, setSelectedOficina] = useState<Oficina | null>(null);
-  const [oficinaModalVisible, setOficinaModalVisible] = useState(false);
+  const [selectedGerencia, setSelectedGerencia] = useState<string>('');
+  const [gerenciaModalVisible, setGerenciaModalVisible] = useState(false);
+  const [subgerenciaModalVisible, setSubgerenciaModalVisible] = useState(false);
+  const [gerenciaSearchQuery, setGerenciaSearchQuery] = useState('');
 
   const [trabajadores, setTrabajadores] = useState<Trabajador[]>([]);
   const [selectedTrabajador, setSelectedTrabajador] = useState<Trabajador | null>(null);
@@ -64,6 +68,88 @@ export default function NuevoBienScreen() {
   const [saving, setSaving] = useState(false);
   const [createdBien, setCreatedBien] = useState<Bien | null>(null);
   const [thermalModalVisible, setThermalModalVisible] = useState(false);
+
+  // Agrupar oficinas por Gerencia / Órgano Principal
+  const gerenciasMap = useMemo(() => {
+    const map = new Map<string, Oficina[]>();
+    oficinas.forEach((of) => {
+      const gKey = (of.gerencia || of.nombre).trim();
+      if (!map.has(gKey)) {
+        map.set(gKey, []);
+      }
+      map.get(gKey)!.push(of);
+    });
+    return map;
+  }, [oficinas]);
+
+  const listaGerencias = useMemo(() => {
+    return Array.from(gerenciasMap.keys());
+  }, [gerenciasMap]);
+
+  const filteredGerencias = useMemo(() => {
+    const q = gerenciaSearchQuery.trim().toLowerCase();
+    if (!q) return listaGerencias;
+    return listaGerencias.filter((g) => g.toLowerCase().includes(q));
+  }, [listaGerencias, gerenciaSearchQuery]);
+
+  const subunidadesActuales = useMemo(() => {
+    if (!selectedGerencia) return [];
+    const list = gerenciasMap.get(selectedGerencia) || [];
+    return [...list].sort((a, b) => {
+      const aIsMain = !a.subgerencia || a.subgerencia.trim() === '' || a.nombre === a.gerencia;
+      const bIsMain = !b.subgerencia || b.subgerencia.trim() === '' || b.nombre === b.gerencia;
+      if (aIsMain && !bIsMain) return -1;
+      if (!aIsMain && bIsMain) return 1;
+      return a.nombre.localeCompare(b.nombre);
+    });
+  }, [selectedGerencia, gerenciasMap]);
+
+  const trabajadoresDisponibles = useMemo(() => {
+    if (!selectedOficina) return trabajadores;
+    const filtrados = trabajadores.filter((t) => t.oficina_id === selectedOficina.id);
+    return filtrados.length > 0 ? filtrados : trabajadores;
+  }, [trabajadores, selectedOficina]);
+
+  const syncOfficeSelection = (freshOf: Oficina[]) => {
+    if (freshOf.length === 0) return;
+    setSelectedOficina((prev) => {
+      if (prev) {
+        const exists = freshOf.find((o) => o.id === prev.id);
+        if (exists) {
+          setSelectedGerencia((exists.gerencia || exists.nombre).trim());
+          return exists;
+        }
+      }
+      const first = freshOf[0];
+      setSelectedGerencia((first.gerencia || first.nombre).trim());
+      return first;
+    });
+  };
+
+  const handleSelectGerencia = (g: string) => {
+    setSelectedGerencia(g);
+    setGerenciaModalVisible(false);
+    setGerenciaSearchQuery('');
+    const subs = gerenciasMap.get(g) || [];
+    if (subs.length === 1) {
+      setSelectedOficina(subs[0]);
+    } else if (subs.length > 1) {
+      const exists = subs.find((o) => o.id === selectedOficina?.id);
+      if (exists) {
+        setSelectedOficina(exists);
+      } else {
+        const main = subs.find((o) => !o.subgerencia || o.subgerencia.trim() === '') || subs[0];
+        setSelectedOficina(main);
+      }
+    } else {
+      setSelectedOficina(null);
+    }
+  };
+
+  const handleSelectSubgerencia = (of: Oficina) => {
+    setSelectedOficina(of);
+    setSubgerenciaModalVisible(false);
+  };
 
   const loadRelacionesFresh = async () => {
     try {
@@ -76,11 +162,7 @@ export default function NuevoBienScreen() {
         const freshOf: Oficina[] = Array.isArray(ofRes.data.data) ? ofRes.data.data : [];
         setOficinas(freshOf);
         dataCache.set(CACHE_KEYS.OFICINAS, freshOf, DEFAULT_TTLS.OFICINAS);
-        setSelectedOficina((prev) => {
-          if (!prev) return freshOf[0] || null;
-          const exists = freshOf.find((o) => o.id === prev.id);
-          return exists || freshOf[0] || null;
-        });
+        syncOfficeSelection(freshOf);
       }
 
       if (trabRes.data.success) {
@@ -106,7 +188,7 @@ export default function NuevoBienScreen() {
     ]).then(([cachedOf, cachedTrab]) => {
       if (cachedOf?.data && cachedOf.data.length > 0) {
         setOficinas(cachedOf.data);
-        setSelectedOficina((prev) => prev || cachedOf.data[0]);
+        syncOfficeSelection(cachedOf.data);
       }
       if (cachedTrab?.data && cachedTrab.data.length > 0) {
         setTrabajadores(cachedTrab.data);
@@ -402,13 +484,13 @@ export default function NuevoBienScreen() {
             </View>
           </View>
 
-          {/* Selector de Oficina */}
+          {/* Paso 1: Gerencia / Órgano Principal */}
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>Oficina de Asignación *</Text>
+            <Text style={styles.label}>Gerencia / Órgano Principal *</Text>
             <TouchableOpacity
               style={styles.selectorBtn}
               onPress={() => {
-                setOficinaModalVisible(true);
+                setGerenciaModalVisible(true);
                 loadRelacionesFresh();
               }}
               activeOpacity={0.8}
@@ -416,11 +498,55 @@ export default function NuevoBienScreen() {
               <View style={styles.selectorLeft}>
                 <Building size={16} color={MARCONA_COLORS.slate500} />
                 <Text style={styles.selectorText} numberOfLines={1}>
-                  {selectedOficina ? selectedOficina.nombre : 'Seleccionar Oficina'}
+                  {selectedGerencia || 'Seleccionar Gerencia / Órgano'}
                 </Text>
               </View>
               <ChevronDown size={16} color={MARCONA_COLORS.slate500} />
             </TouchableOpacity>
+          </View>
+
+          {/* Paso 2: Subgerencia / Oficina */}
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Subgerencia / Oficina *</Text>
+            {subunidadesActuales.length === 1 ? (
+              <View style={styles.singleDespachoBox}>
+                <View style={styles.singleDespachoRow}>
+                  <Building size={16} color={MARCONA_COLORS.green} />
+                  <Text style={styles.singleDespachoText} numberOfLines={1}>
+                    {subunidadesActuales[0].nombre} ({subunidadesActuales[0].sigla})
+                  </Text>
+                </View>
+                <Text style={styles.singleDespachoHint}>
+                  Despacho único seleccionado automáticamente · Sigla: {subunidadesActuales[0].sigla}
+                </Text>
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={[
+                  styles.selectorBtn,
+                  subunidadesActuales.length === 0 && styles.selectorBtnDisabled,
+                ]}
+                onPress={() => {
+                  if (subunidadesActuales.length > 0) {
+                    setSubgerenciaModalVisible(true);
+                  }
+                }}
+                disabled={subunidadesActuales.length === 0}
+                activeOpacity={0.8}
+              >
+                <View style={styles.selectorLeft}>
+                  <Building size={16} color={MARCONA_COLORS.slate500} />
+                  <Text style={styles.selectorText} numberOfLines={1}>
+                    {selectedOficina && selectedOficina.subgerencia
+                      ? `${selectedOficina.subgerencia} (${selectedOficina.sigla})`
+                      : selectedOficina
+                      ? `Despacho Principal (${selectedOficina.sigla})`
+                      : 'Seleccionar Subgerencia / Oficina'}
+                  </Text>
+                </View>
+                <ChevronDown size={16} color={MARCONA_COLORS.slate500} />
+              </TouchableOpacity>
+            )}
           </View>
 
           {/* Selector de Trabajador */}
@@ -518,25 +644,109 @@ export default function NuevoBienScreen() {
         </View>
       </ScrollView>
 
-      {/* Modal Oficina */}
-      <Modal visible={oficinaModalVisible} transparent animationType="slide">
+      {/* Modal Paso 1: Gerencia / Órgano Principal */}
+      <Modal visible={gerenciaModalVisible} transparent animationType="slide">
         <SafeAreaView style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
-            <Text style={styles.modalTitle}>Seleccionar Oficina</Text>
+            <View style={styles.modalHeaderRow}>
+              <Text style={styles.modalTitle}>Gerencia / Órgano Principal</Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setGerenciaModalVisible(false);
+                  setGerenciaSearchQuery('');
+                }}
+                style={styles.modalCloseBtn}
+              >
+                <X size={20} color={MARCONA_COLORS.slate500} />
+              </TouchableOpacity>
+            </View>
+
+            {/* Barra de búsqueda de Gerencias */}
+            <View style={styles.modalSearchBox}>
+              <Search size={16} color={MARCONA_COLORS.slate400} />
+              <TextInput
+                style={styles.modalSearchInput}
+                placeholder="Buscar gerencia u órgano..."
+                placeholderTextColor={MARCONA_COLORS.slate400}
+                value={gerenciaSearchQuery}
+                onChangeText={setGerenciaSearchQuery}
+                clearButtonMode="while-editing"
+              />
+            </View>
+
             <ScrollView style={styles.modalScroll}>
-              {oficinas.map((of) => (
-                <TouchableOpacity
-                  key={of.id}
-                  style={styles.modalItem}
-                  onPress={() => {
-                    setSelectedOficina(of);
-                    setOficinaModalVisible(false);
-                  }}
-                >
-                  <Text style={styles.modalItemName}>{of.nombre}</Text>
-                  <Text style={styles.modalItemSigla}>{of.sigla}</Text>
-                </TouchableOpacity>
-              ))}
+              {filteredGerencias.map((g) => {
+                const subs = gerenciasMap.get(g) || [];
+                const isSelected = selectedGerencia === g;
+                return (
+                  <TouchableOpacity
+                    key={g}
+                    style={[styles.modalItem, isSelected && styles.modalItemSelected]}
+                    onPress={() => handleSelectGerencia(g)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={styles.modalItemContent}>
+                      <Text style={[styles.modalItemName, isSelected && styles.modalItemNameActive]}>
+                        {g}
+                      </Text>
+                      <Text style={styles.modalItemCount}>
+                        {subs.length === 1 ? '1 unidad (despacho único)' : `${subs.length} subunidades`}
+                      </Text>
+                    </View>
+                    {isSelected && <Check size={18} color={MARCONA_COLORS.red} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </SafeAreaView>
+      </Modal>
+
+      {/* Modal Paso 2: Subgerencia / Oficina */}
+      <Modal visible={subgerenciaModalVisible} transparent animationType="slide">
+        <SafeAreaView style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeaderRow}>
+              <View style={styles.modalHeaderTitleBox}>
+                <Text style={styles.modalTitle} numberOfLines={1}>
+                  Subgerencias / Oficinas
+                </Text>
+                <Text style={styles.modalSubtitle} numberOfLines={1}>
+                  {selectedGerencia}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setSubgerenciaModalVisible(false)}
+                style={styles.modalCloseBtn}
+              >
+                <X size={20} color={MARCONA_COLORS.slate500} />
+              </TouchableOpacity>
+            </View>
+
+            <ScrollView style={styles.modalScroll}>
+              {subunidadesActuales.map((sub) => {
+                const isSelected = selectedOficina?.id === sub.id;
+                const isMain = !sub.subgerencia || sub.subgerencia.trim() === '' || sub.nombre === sub.gerencia;
+                const title = isMain
+                  ? `Despacho Principal (${sub.gerencia || sub.nombre})`
+                  : sub.subgerencia || sub.nombre;
+                return (
+                  <TouchableOpacity
+                    key={sub.id}
+                    style={[styles.modalItem, isSelected && styles.modalItemSelected]}
+                    onPress={() => handleSelectSubgerencia(sub)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={styles.modalItemContent}>
+                      <Text style={[styles.modalItemName, isSelected && styles.modalItemNameActive]}>
+                        {title}
+                      </Text>
+                      <Text style={styles.modalItemSigla}>{sub.sigla}</Text>
+                    </View>
+                    {isSelected && <Check size={18} color={MARCONA_COLORS.red} />}
+                  </TouchableOpacity>
+                );
+              })}
             </ScrollView>
           </View>
         </SafeAreaView>
@@ -546,7 +756,15 @@ export default function NuevoBienScreen() {
       <Modal visible={trabajadorModalVisible} transparent animationType="slide">
         <SafeAreaView style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
-            <Text style={styles.modalTitle}>Seleccionar Responsable</Text>
+            <View style={styles.modalHeaderRow}>
+              <Text style={styles.modalTitle}>Seleccionar Responsable</Text>
+              <TouchableOpacity
+                onPress={() => setTrabajadorModalVisible(false)}
+                style={styles.modalCloseBtn}
+              >
+                <X size={20} color={MARCONA_COLORS.slate500} />
+              </TouchableOpacity>
+            </View>
             <ScrollView style={styles.modalScroll}>
               <TouchableOpacity
                 style={styles.modalItem}
@@ -557,19 +775,27 @@ export default function NuevoBienScreen() {
               >
                 <Text style={styles.modalItemUnassigned}>Dejar sin asignar</Text>
               </TouchableOpacity>
-              {trabajadores.map((t) => (
-                <TouchableOpacity
-                  key={t.id}
-                  style={styles.modalItem}
-                  onPress={() => {
-                    setSelectedTrabajador(t);
-                    setTrabajadorModalVisible(false);
-                  }}
-                >
-                  <Text style={styles.modalItemName}>{t.nombre_completo}</Text>
-                  <Text style={styles.modalItemSubtitle}>{t.cargo}</Text>
-                </TouchableOpacity>
-              ))}
+              {trabajadoresDisponibles.map((t) => {
+                const isSelected = selectedTrabajador?.id === t.id;
+                return (
+                  <TouchableOpacity
+                    key={t.id}
+                    style={[styles.modalItem, isSelected && styles.modalItemSelected]}
+                    onPress={() => {
+                      setSelectedTrabajador(t);
+                      setTrabajadorModalVisible(false);
+                    }}
+                  >
+                    <View style={styles.modalItemContent}>
+                      <Text style={[styles.modalItemName, isSelected && styles.modalItemNameActive]}>
+                        {t.nombre_completo}
+                      </Text>
+                      <Text style={styles.modalItemSubtitle}>{t.cargo}</Text>
+                    </View>
+                    {isSelected && <Check size={18} color={MARCONA_COLORS.red} />}
+                  </TouchableOpacity>
+                );
+              })}
             </ScrollView>
           </View>
         </SafeAreaView>
@@ -754,6 +980,36 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     marginLeft: 8,
   },
+  singleDespachoBox: {
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  singleDespachoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  singleDespachoText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#065F46',
+    flex: 1,
+  },
+  singleDespachoHint: {
+    fontSize: 11,
+    color: '#059669',
+    marginTop: 3,
+    fontWeight: '500',
+  },
+  selectorBtnDisabled: {
+    backgroundColor: MARCONA_COLORS.slate100,
+    borderColor: MARCONA_COLORS.slate200,
+    opacity: 0.6,
+  },
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.65)',
@@ -764,13 +1020,51 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
-    maxHeight: '70%',
+    maxHeight: '75%',
+  },
+  modalHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  modalHeaderTitleBox: {
+    flex: 1,
+    marginRight: 8,
+  },
+  modalCloseBtn: {
+    padding: 4,
   },
   modalTitle: {
     fontSize: 16,
     fontWeight: '800',
     color: MARCONA_COLORS.slate900,
-    marginBottom: 14,
+    marginBottom: 4,
+  },
+  modalSubtitle: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: MARCONA_COLORS.slate500,
+    marginTop: 2,
+    marginBottom: 4,
+  },
+  modalSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: MARCONA_COLORS.slate100,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    marginBottom: 12,
+    height: 40,
+    borderWidth: 1,
+    borderColor: MARCONA_COLORS.slate200,
+  },
+  modalSearchInput: {
+    flex: 1,
+    fontSize: 13,
+    color: MARCONA_COLORS.slate900,
+    marginLeft: 8,
+    paddingVertical: 0,
   },
   modalScroll: {
     maxHeight: 300,
@@ -784,15 +1078,31 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     alignItems: 'center',
   },
+  modalItemSelected: {
+    backgroundColor: 'rgba(197, 26, 44, 0.04)',
+    borderRadius: 8,
+  },
+  modalItemContent: {
+    flex: 1,
+    marginRight: 8,
+  },
   modalItemName: {
     fontSize: 13,
     fontWeight: '700',
     color: MARCONA_COLORS.slate800,
   },
+  modalItemNameActive: {
+    color: MARCONA_COLORS.red,
+  },
   modalItemSigla: {
     fontSize: 12,
     fontWeight: '700',
     color: MARCONA_COLORS.blue,
+  },
+  modalItemCount: {
+    fontSize: 11,
+    color: MARCONA_COLORS.slate400,
+    marginTop: 2,
   },
   modalItemSubtitle: {
     fontSize: 11,

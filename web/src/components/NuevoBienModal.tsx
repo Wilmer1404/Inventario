@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   X,
   QrCode,
@@ -37,6 +37,7 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
   const [numeroSerie, setNumeroSerie] = useState('');
   const [estadoConservacion, setEstadoConservacion] = useState<EstadoConservacion>('BUENO');
   const [tipoGestion] = useState<TipoGestionBien>('ACTIVO_UNICO');
+  const [selectedGerencia, setSelectedGerencia] = useState<string>('');
   const [oficinaId, setOficinaId] = useState<number | ''>('');
   const [trabajadorId, setTrabajadorId] = useState<number | ''>('');
   const [observaciones, setObservaciones] = useState('');
@@ -58,22 +59,81 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
   const [canvasInstance, setCanvasInstance] = useState<HTMLCanvasElement | null>(null);
   const [printSuccess, setPrintSuccess] = useState(false);
 
+  // Agrupar oficinas por Gerencia / Órgano Principal
+  const gerenciasMap = useMemo(() => {
+    const map = new Map<string, Oficina[]>();
+    oficinas.forEach((of) => {
+      const gKey = (of.gerencia || of.nombre).trim();
+      if (!map.has(gKey)) {
+        map.set(gKey, []);
+      }
+      map.get(gKey)!.push(of);
+    });
+    return map;
+  }, [oficinas]);
+
+  const listaGerencias = useMemo(() => {
+    return Array.from(gerenciasMap.keys());
+  }, [gerenciasMap]);
+
+  // Subunidades de la gerencia seleccionada
+  const subunidadesActuales = useMemo(() => {
+    if (!selectedGerencia) return [];
+    const list = gerenciasMap.get(selectedGerencia) || [];
+    return [...list].sort((a, b) => {
+      const aIsMain = !a.subgerencia || a.subgerencia.trim() === '' || a.nombre === a.gerencia;
+      const bIsMain = !b.subgerencia || b.subgerencia.trim() === '' || b.nombre === b.gerencia;
+      if (aIsMain && !bIsMain) return -1;
+      if (!aIsMain && bIsMain) return 1;
+      return a.nombre.localeCompare(b.nombre);
+    });
+  }, [selectedGerencia, gerenciasMap]);
+
+  // Filtrar trabajadores coherentes con la oficina seleccionada
+  const trabajadoresDisponibles = useMemo(() => {
+    if (!oficinaId) return trabajadores;
+    const filtrados = trabajadores.filter((t) => t.oficina_id === oficinaId);
+    return filtrados.length > 0 ? filtrados : trabajadores;
+  }, [trabajadores, oficinaId]);
+
+  const handleGerenciaChange = (nuevaGerencia: string) => {
+    setSelectedGerencia(nuevaGerencia);
+    const subunidades = gerenciasMap.get(nuevaGerencia) || [];
+    if (subunidades.length === 1) {
+      setOficinaId(subunidades[0].id);
+    } else if (subunidades.length > 1) {
+      const exists = subunidades.find((o) => o.id === oficinaId);
+      if (exists) {
+        setOficinaId(exists.id);
+      } else {
+        const main = subunidades.find((o) => !o.subgerencia || o.subgerencia.trim() === '') || subunidades[0];
+        setOficinaId(main.id);
+      }
+    } else {
+      setOficinaId('');
+    }
+  };
+
   useEffect(() => {
     if (isOpen) {
       setErrorMsg(null);
       setRegisteredBien(null);
       setPrintSuccess(false);
 
-      // Cargar catálogos
+      // Cargar catálogos completos (sin paginación para recibir todas las oficinas)
       Promise.all([
         apiClient.get<ApiResponse<Oficina[]>>('/oficinas'),
         apiClient.get<ApiResponse<Trabajador[]>>('/trabajadores'),
       ])
         .then(([ofRes, trabRes]) => {
           if (ofRes.data.success) {
-            setOficinas(ofRes.data.data);
-            if (ofRes.data.data.length > 0 && !oficinaId) {
-              setOficinaId(ofRes.data.data[0].id);
+            const loadedOf = ofRes.data.data;
+            setOficinas(loadedOf);
+            if (loadedOf.length > 0 && !selectedGerencia) {
+              const defaultOf = loadedOf[0];
+              const defaultG = (defaultOf.gerencia || defaultOf.nombre).trim();
+              setSelectedGerencia(defaultG);
+              setOficinaId(defaultOf.id);
             }
           }
           if (trabRes.data.success) {
@@ -120,10 +180,17 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
     setModelo('');
     setNumeroSerie('');
     setObservaciones('');
+    setTrabajadorId('');
     handleRemovePhoto();
     setRegisteredBien(null);
     setErrorMsg(null);
     setPrintSuccess(false);
+    if (oficinas.length > 0) {
+      const defaultOf = oficinas[0];
+      const defaultG = (defaultOf.gerencia || defaultOf.nombre).trim();
+      setSelectedGerencia(defaultG);
+      setOficinaId(defaultOf.id);
+    }
   };
 
   const handleFullClose = () => {
@@ -479,45 +546,84 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
               </div>
             </div>
 
+            {/* Selector en Cascada: Gerencia / Órgano Principal y Subgerencia / Oficina */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* Oficina */}
+              {/* Paso 1: Gerencia / Órgano Principal */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Oficina / Gerencia Asignada <span className="text-red-600">*</span>
+                  Gerencia / Órgano Principal <span className="text-red-600">*</span>
                 </label>
                 <select
-                  value={oficinaId}
-                  onChange={(e) => setOficinaId(e.target.value ? Number(e.target.value) : '')}
+                  value={selectedGerencia}
+                  onChange={(e) => handleGerenciaChange(e.target.value)}
                   required
                   className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
                 >
-                  <option value="">Seleccione oficina...</option>
-                  {oficinas.map((of) => (
-                    <option key={of.id} value={of.id}>
-                      {of.sigla} - {of.nombre}
+                  <option value="">Seleccione gerencia u órgano...</option>
+                  {listaGerencias.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
                     </option>
                   ))}
                 </select>
               </div>
 
-              {/* Trabajador Responsable */}
+              {/* Paso 2: Subgerencia / Oficina */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Custodio / Responsable <span className="text-slate-400 font-normal">(Opcional)</span>
+                  Subgerencia / Oficina <span className="text-red-600">*</span>
                 </label>
-                <select
-                  value={trabajadorId}
-                  onChange={(e) => setTrabajadorId(e.target.value ? Number(e.target.value) : '')}
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
-                >
-                  <option value="">Sin custodio asignado (En almacén / reserva)</option>
-                  {trabajadores.map((tr) => (
-                    <option key={tr.id} value={tr.id}>
-                      {tr.nombre_completo} ({tr.cargo})
-                    </option>
-                  ))}
-                </select>
+                {subunidadesActuales.length === 1 ? (
+                  <div className="px-3 py-1.5 text-xs bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 flex flex-col justify-center min-h-[38px]">
+                    <div className="font-semibold truncate">
+                      {subunidadesActuales[0].nombre} ({subunidadesActuales[0].sigla})
+                    </div>
+                    <span className="text-[10px] text-emerald-600 font-normal">
+                      Despacho único seleccionado automáticamente · Sigla: {subunidadesActuales[0].sigla}
+                    </span>
+                  </div>
+                ) : (
+                  <select
+                    value={oficinaId}
+                    onChange={(e) => setOficinaId(e.target.value ? Number(e.target.value) : '')}
+                    required
+                    disabled={subunidadesActuales.length === 0}
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white disabled:bg-slate-100 disabled:text-slate-400"
+                  >
+                    <option value="">Seleccione subgerencia / oficina...</option>
+                    {subunidadesActuales.map((sub) => {
+                      const isMain = !sub.subgerencia || sub.subgerencia.trim() === '' || sub.nombre === sub.gerencia;
+                      const label = isMain
+                        ? `Despacho Principal (${sub.gerencia || sub.nombre}) [${sub.sigla}]`
+                        : `${sub.subgerencia || sub.nombre} [${sub.sigla}]`;
+                      return (
+                        <option key={sub.id} value={sub.id}>
+                          {label}
+                        </option>
+                      );
+                    })}
+                  </select>
+                )}
               </div>
+            </div>
+
+            {/* Trabajador Responsable */}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Custodio / Responsable <span className="text-slate-400 font-normal">(Opcional)</span>
+              </label>
+              <select
+                value={trabajadorId}
+                onChange={(e) => setTrabajadorId(e.target.value ? Number(e.target.value) : '')}
+                className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
+              >
+                <option value="">Sin custodio asignado (En almacén / reserva)</option>
+                {trabajadoresDisponibles.map((tr) => (
+                  <option key={tr.id} value={tr.id}>
+                    {tr.nombre_completo} ({tr.cargo})
+                  </option>
+                ))}
+              </select>
             </div>
 
             {/* Fotografía del Bien (Opcional) */}
