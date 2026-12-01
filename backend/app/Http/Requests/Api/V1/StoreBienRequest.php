@@ -13,6 +13,21 @@ class StoreBienRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $merge = [];
+        if (is_string($this->input('categoria'))) {
+            $merge['categoria'] = trim($this->input('categoria'));
+        }
+        if ($this->has('subcategoria')) {
+            $sub = is_string($this->input('subcategoria')) ? trim($this->input('subcategoria')) : null;
+            $merge['subcategoria'] = ($sub === '' ? null : $sub);
+        }
+        if ($merge) {
+            $this->merge($merge);
+        }
+    }
+
     public function rules(): array
     {
         return [
@@ -21,6 +36,7 @@ class StoreBienRequest extends FormRequest
             'tipo_gestion' => ['nullable', 'in:ACTIVO_UNICO,CONSUMIBLE'],
             'nombre' => ['required', 'string', 'max:255'],
             'categoria' => ['required', 'string', 'max:100'],
+            'subcategoria' => ['nullable', 'string', 'max:100'],
             'marca' => ['nullable', 'string', 'max:120'],
             'modelo' => ['nullable', 'string', 'max:120'],
             'numero_serie' => ['nullable', 'string', 'max:100'],

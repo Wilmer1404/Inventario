@@ -1573,6 +1573,37 @@ class ApiV1Test extends TestCase
         $this->assertIsArray($data);
         $this->assertGreaterThanOrEqual(42, count($data));
     }
+
+    public function test_store_bien_con_categoria_y_subcategoria_sin_codigo_patrimonial(): void
+    {
+        $user = User::where('dni', '10000001')->first();
+        $oficina = Oficina::first();
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/v1/bienes', [
+                'nombre' => 'Monitor LG 24 pulgadas',
+                'categoria' => '  HARDWARE DE CÓMPUTO ',
+                'subcategoria' => ' MONITOR ',
+                'oficina_id' => $oficina->id,
+            ]);
+
+        $response->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.categoria', 'HARDWARE DE CÓMPUTO')
+            ->assertJsonPath('data.subcategoria', 'MONITOR')
+            ->assertJsonPath('data.codigo_patrimonial', null);
+
+        $codigoQr = $response->json('data.codigo_qr');
+        $this->assertNotEmpty($codigoQr);
+        $this->assertStringNotContainsString(' ', $codigoQr);
+
+        $this->assertDatabaseHas('bienes', [
+            'codigo_qr' => $codigoQr,
+            'categoria' => 'HARDWARE DE CÓMPUTO',
+            'subcategoria' => 'MONITOR',
+            'codigo_patrimonial' => null,
+        ]);
+    }
 }
 
 

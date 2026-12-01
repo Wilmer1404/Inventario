@@ -20,6 +20,7 @@ import {
   type ThermalCalibration,
 } from '../utils/thermalPrint';
 import { ThermalCalibrationPanel } from './ThermalCalibrationPanel';
+import { CATEGORIAS_PRINCIPALES, getSubcategorias } from '../constants/categorias';
 
 interface NuevoBienModalProps {
   isOpen: boolean;
@@ -35,9 +36,15 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
   onSuccess,
 }) => {
   const [codigoQr, setCodigoQr] = useState('');
-  const [codigoPatrimonial, setCodigoPatrimonial] = useState('');
   const [nombre, setNombre] = useState('');
-  const [categoria, setCategoria] = useState('Equipos de Cómputo');
+  const [categoria, setCategoria] = useState('');
+  const [subcategoria, setSubcategoria] = useState('');
+  const subcategoriasActuales = useMemo(() => getSubcategorias(categoria), [categoria]);
+  const handleCategoriaChange = (cat: string) => {
+    setCategoria(cat);
+    const subs = getSubcategorias(cat);
+    setSubcategoria(subs.length === 1 ? subs[0] : '');
+  };
   const [marca, setMarca] = useState('');
   const [modelo, setModelo] = useState('');
   const [numeroSerie, setNumeroSerie] = useState('');
@@ -181,7 +188,8 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
 
   const resetForm = () => {
     setCodigoQr('');
-    setCodigoPatrimonial('');
+    setCategoria('');
+    setSubcategoria('');
     setNombre('');
     setMarca('');
     setModelo('');
@@ -211,16 +219,20 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
       setErrorMsg('Por favor complete los campos obligatorios: Nombre del Bien y Oficina Asignada.');
       return;
     }
+    if (!categoria || !subcategoria) {
+      setErrorMsg('Seleccione la Categoría Principal y la Subcategoría del bien.');
+      return;
+    }
 
     try {
       setLoading(true);
       setErrorMsg(null);
       const res = await apiClient.post<ApiResponse<Bien>>('/bienes', {
         codigo_qr: codigoQr.trim() ? codigoQr.trim().toUpperCase() : null,
-        codigo_patrimonial: codigoPatrimonial.trim() || null,
         tipo_gestion: tipoGestion,
         nombre: nombre.trim(),
         categoria: categoria.trim(),
+        subcategoria: subcategoria.trim() || null,
         marca: marca.trim() || null,
         modelo: modelo.trim() || null,
         numero_serie: numeroSerie.trim() || null,
@@ -421,7 +433,7 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
              FORMULARIO DE REGISTRO
              ======================================================== */
           <form onSubmit={handleSubmit} className="p-6 space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4">
               {/* Código QR (Opcional - Se autogenera si se deja vacío) */}
               <div>
                 <div className="flex items-center justify-between mb-1">
@@ -446,20 +458,6 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
                   Dejar vacío para generar automáticamente según la oficina seleccionada.
                 </p>
               </div>
-
-              {/* Código Patrimonial */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Código Patrimonial SBN <span className="text-slate-400 font-normal">(Opcional)</span>
-                </label>
-                <input
-                  type="text"
-                  placeholder="Ej: 7408.0500.0012"
-                  value={codigoPatrimonial}
-                  onChange={(e) => setCodigoPatrimonial(e.target.value)}
-                  className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
-                />
-              </div>
             </div>
 
             {/* Nombre */}
@@ -477,26 +475,61 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              {/* Categoría */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {/* Categoría Principal */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Categoría <span className="text-red-600">*</span>
+                  Categoría Principal <span className="text-red-600">*</span>
                 </label>
                 <select
                   value={categoria}
-                  onChange={(e) => setCategoria(e.target.value)}
+                  onChange={(e) => handleCategoriaChange(e.target.value)}
+                  required
                   className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white"
                 >
-                  <option value="Equipos de Cómputo">Equipos de Cómputo</option>
-                  <option value="Mobiliario">Mobiliario</option>
-                  <option value="Vehículos y Maquinaria">Vehículos y Maquinaria</option>
-                  <option value="Comunicaciones">Comunicaciones</option>
-                  <option value="Audio y Video">Audio y Video</option>
-                  <option value="Otros Activos">Otros Activos</option>
+                  <option value="">Seleccione categoría...</option>
+                  {CATEGORIAS_PRINCIPALES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
                 </select>
               </div>
 
+              {/* Subcategoría */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Subcategoría <span className="text-red-600">*</span>
+                </label>
+                {subcategoriasActuales.length === 1 ? (
+                  <div className="px-3 py-1.5 text-xs bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 flex flex-col justify-center min-h-[38px]">
+                    <div className="font-semibold truncate">{subcategoriasActuales[0]}</div>
+                    <span className="text-[10px] text-emerald-600 font-normal">
+                      Única subcategoría · seleccionada automáticamente
+                    </span>
+                  </div>
+                ) : (
+                  <select
+                    value={subcategoria}
+                    onChange={(e) => setSubcategoria(e.target.value)}
+                    required
+                    disabled={subcategoriasActuales.length === 0}
+                    className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white disabled:bg-slate-100 disabled:text-slate-400"
+                  >
+                    <option value="">
+                      {categoria ? 'Seleccione subcategoría...' : 'Primero elija una categoría'}
+                    </option>
+                    {subcategoriasActuales.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Marca */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">

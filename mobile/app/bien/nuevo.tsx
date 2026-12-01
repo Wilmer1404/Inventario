@@ -35,15 +35,28 @@ import { Oficina, Trabajador, EstadoConservacion, Bien } from '../../src/types';
 import { MARCONA_COLORS } from '../../src/theme/styles';
 import { dataCache, CACHE_KEYS, DEFAULT_TTLS } from '../../src/store/dataCache';
 import { EtiquetaTermicaModal } from '../../src/components/EtiquetaTermicaModal';
+import { CATEGORIAS_PRINCIPALES, getSubcategorias } from '../../src/constants/categorias';
 
 export default function NuevoBienScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ qr?: string }>();
 
   const [codigoQr, setCodigoQr] = useState(params.qr || '');
-  const [codigoPatrimonial, setCodigoPatrimonial] = useState('');
   const [nombre, setNombre] = useState('');
-  const [categoria, setCategoria] = useState('Equipos de Cómputo');
+  const [categoria, setCategoria] = useState('');
+  const [subcategoria, setSubcategoria] = useState('');
+  const [categoriaModalVisible, setCategoriaModalVisible] = useState(false);
+  const [subcategoriaModalVisible, setSubcategoriaModalVisible] = useState(false);
+  const subcategoriasActuales = getSubcategorias(categoria);
+  const handleSelectCategoria = (cat: string) => {
+    setCategoria(cat);
+    const subs = getSubcategorias(cat);
+    setSubcategoria(subs.length === 1 ? subs[0] : '');
+    setCategoriaModalVisible(false);
+    if (subs.length > 1) {
+      setTimeout(() => setSubcategoriaModalVisible(true), 350);
+    }
+  };
   const [marca, setMarca] = useState('');
   const [modelo, setModelo] = useState('');
   const [numeroSerie, setNumeroSerie] = useState('');
@@ -256,15 +269,19 @@ export default function NuevoBienScreen() {
       Alert.alert('Atención', 'Por favor complete los campos obligatorios: Nombre y Oficina asignada.');
       return;
     }
+    if (!categoria || !subcategoria) {
+      Alert.alert('Atención', 'Seleccione la Categoría Principal y la Subcategoría del bien.');
+      return;
+    }
 
     try {
       setSaving(true);
       const res = await apiClient.post('/bienes', {
         codigo_qr: codigoQr.trim() ? codigoQr.trim().toUpperCase() : null,
-        codigo_patrimonial: codigoPatrimonial.trim() || null,
         tipo_gestion: 'ACTIVO_UNICO',
         nombre: nombre.trim(),
         categoria: categoria.trim(),
+        subcategoria: subcategoria.trim() || null,
         marca: marca.trim() || null,
         modelo: modelo.trim() || null,
         numero_serie: numeroSerie.trim() || null,
@@ -312,7 +329,8 @@ export default function NuevoBienScreen() {
     setThermalModalVisible(false);
     setCreatedBien(null);
     setCodigoQr('');
-    setCodigoPatrimonial('');
+    setCategoria('');
+    setSubcategoria('');
     setNombre('');
     setMarca('');
     setModelo('');
@@ -387,41 +405,71 @@ export default function NuevoBienScreen() {
             />
           </View>
 
-          {/* Código Patrimonial SBN */}
+          {/* Paso 1: Categoría Principal */}
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>Código Patrimonial SBN (Opcional)</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Ej: 740877000120"
-              placeholderTextColor={MARCONA_COLORS.slate400}
-              value={codigoPatrimonial}
-              onChangeText={setCodigoPatrimonial}
-            />
+            <Text style={styles.label}>Categoría Principal *</Text>
+            <TouchableOpacity
+              style={styles.selectorBtn}
+              onPress={() => setCategoriaModalVisible(true)}
+              activeOpacity={0.8}
+            >
+              <View style={styles.selectorLeft}>
+                <Text style={styles.selectorText} numberOfLines={1}>
+                  {categoria || 'Seleccionar Categoría Principal'}
+                </Text>
+              </View>
+              <ChevronDown size={16} color={MARCONA_COLORS.slate500} />
+            </TouchableOpacity>
           </View>
 
-          {/* Categoría y Marca */}
-          <View style={styles.row}>
-            <View style={styles.col}>
-              <Text style={styles.label}>Categoría</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="Cómputo"
-                placeholderTextColor={MARCONA_COLORS.slate400}
-                value={categoria}
-                onChangeText={setCategoria}
-              />
-            </View>
+          {/* Paso 2: Subcategoría */}
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Subcategoría *</Text>
+            {subcategoriasActuales.length === 1 ? (
+              <View style={styles.singleDespachoBox}>
+                <View style={styles.singleDespachoRow}>
+                  <Check size={16} color={MARCONA_COLORS.green} />
+                  <Text style={styles.singleDespachoText} numberOfLines={1}>
+                    {subcategoriasActuales[0]}
+                  </Text>
+                </View>
+                <Text style={styles.singleDespachoHint}>
+                  Única subcategoría · seleccionada automáticamente
+                </Text>
+              </View>
+            ) : (
+              <TouchableOpacity
+                style={[
+                  styles.selectorBtn,
+                  subcategoriasActuales.length === 0 && styles.selectorBtnDisabled,
+                ]}
+                onPress={() => {
+                  if (subcategoriasActuales.length > 0) setSubcategoriaModalVisible(true);
+                }}
+                disabled={subcategoriasActuales.length === 0}
+                activeOpacity={0.8}
+              >
+                <View style={styles.selectorLeft}>
+                  <Text style={styles.selectorText} numberOfLines={1}>
+                    {subcategoria ||
+                      (categoria ? 'Seleccionar Subcategoría' : 'Primero elija una categoría')}
+                  </Text>
+                </View>
+                <ChevronDown size={16} color={MARCONA_COLORS.slate500} />
+              </TouchableOpacity>
+            )}
+          </View>
 
-            <View style={styles.col}>
-              <Text style={styles.label}>Marca (Opcional)</Text>
-              <TextInput
-                style={styles.input}
-                placeholder="HP, Dell... (Opcional)"
-                placeholderTextColor={MARCONA_COLORS.slate400}
-                value={marca}
-                onChangeText={setMarca}
-              />
-            </View>
+          {/* Marca */}
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Marca (Opcional)</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="HP, Dell... (Opcional)"
+              placeholderTextColor={MARCONA_COLORS.slate400}
+              value={marca}
+              onChangeText={setMarca}
+            />
           </View>
 
           {/* Modelo y N° Serie */}
@@ -643,6 +691,94 @@ export default function NuevoBienScreen() {
           </TouchableOpacity>
         </View>
       </ScrollView>
+
+      {/* Modal Categoría Principal */}
+      <Modal visible={categoriaModalVisible} transparent animationType="slide">
+        <SafeAreaView style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeaderRow}>
+              <Text style={styles.modalTitle}>Categoría Principal</Text>
+              <TouchableOpacity
+                onPress={() => setCategoriaModalVisible(false)}
+                style={styles.modalCloseBtn}
+              >
+                <X size={20} color={MARCONA_COLORS.slate500} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={styles.modalScroll}>
+              {CATEGORIAS_PRINCIPALES.map((c) => {
+                const isSelected = categoria === c;
+                const subs = getSubcategorias(c);
+                return (
+                  <TouchableOpacity
+                    key={c}
+                    style={[styles.modalItem, isSelected && styles.modalItemSelected]}
+                    onPress={() => handleSelectCategoria(c)}
+                    activeOpacity={0.7}
+                  >
+                    <View style={styles.modalItemContent}>
+                      <Text style={[styles.modalItemName, isSelected && styles.modalItemNameActive]}>
+                        {c}
+                      </Text>
+                      <Text style={styles.modalItemCount}>
+                        {subs.length === 1 ? '1 subcategoría' : `${subs.length} subcategorías`}
+                      </Text>
+                    </View>
+                    {isSelected && <Check size={18} color={MARCONA_COLORS.red} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </SafeAreaView>
+      </Modal>
+
+      {/* Modal Subcategoría */}
+      <Modal visible={subcategoriaModalVisible} transparent animationType="slide">
+        <SafeAreaView style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.modalHeaderRow}>
+              <View style={styles.modalHeaderTitleBox}>
+                <Text style={styles.modalTitle} numberOfLines={1}>
+                  Subcategoría
+                </Text>
+                <Text style={styles.modalSubtitle} numberOfLines={1}>
+                  {categoria}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => setSubcategoriaModalVisible(false)}
+                style={styles.modalCloseBtn}
+              >
+                <X size={20} color={MARCONA_COLORS.slate500} />
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={styles.modalScroll}>
+              {subcategoriasActuales.map((s) => {
+                const isSelected = subcategoria === s;
+                return (
+                  <TouchableOpacity
+                    key={s}
+                    style={[styles.modalItem, isSelected && styles.modalItemSelected]}
+                    onPress={() => {
+                      setSubcategoria(s);
+                      setSubcategoriaModalVisible(false);
+                    }}
+                    activeOpacity={0.7}
+                  >
+                    <View style={styles.modalItemContent}>
+                      <Text style={[styles.modalItemName, isSelected && styles.modalItemNameActive]}>
+                        {s}
+                      </Text>
+                    </View>
+                    {isSelected && <Check size={18} color={MARCONA_COLORS.red} />}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+          </View>
+        </SafeAreaView>
+      </Modal>
 
       {/* Modal Paso 1: Gerencia / Órgano Principal */}
       <Modal visible={gerenciaModalVisible} transparent animationType="slide">

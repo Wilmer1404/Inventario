@@ -76,6 +76,10 @@ class BienController extends Controller
             $query->where('categoria', trim($request->input('categoria')));
         }
 
+        if ($request->filled('subcategoria') && strtoupper($request->input('subcategoria')) !== 'TODOS') {
+            $query->where('subcategoria', trim($request->input('subcategoria')));
+        }
+
         // Campaña activa para filtros de inventario y resolución de estados
         $campanaActiva = BienResource::getCampanaActiva();
 
@@ -290,10 +294,23 @@ class BienController extends Controller
      */
     public function update(Request $request, Bien $bien): JsonResponse
     {
+        $normalize = [];
+        if ($request->has('categoria') && is_string($request->input('categoria'))) {
+            $normalize['categoria'] = trim($request->input('categoria'));
+        }
+        if ($request->has('subcategoria')) {
+            $sub = is_string($request->input('subcategoria')) ? trim($request->input('subcategoria')) : null;
+            $normalize['subcategoria'] = ($sub === '' ? null : $sub);
+        }
+        if ($normalize) {
+            $request->merge($normalize);
+        }
+
         $validated = $request->validate([
             'codigo_patrimonial' => ['nullable', 'string', 'max:50'],
             'nombre' => ['sometimes', 'required', 'string', 'max:255'],
             'categoria' => ['sometimes', 'required', 'string', 'max:100'],
+            'subcategoria' => ['nullable', 'string', 'max:100'],
             'marca' => ['nullable', 'string', 'max:120'],
             'modelo' => ['nullable', 'string', 'max:120'],
             'numero_serie' => ['nullable', 'string', 'max:100'],

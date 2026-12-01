@@ -19,6 +19,7 @@ class Bien extends Model
         'tipo_gestion',
         'nombre',
         'categoria',
+        'subcategoria',
         'marca',
         'modelo',
         'numero_serie',

@@ -32,6 +32,7 @@ import { Bien, BienVinculadoResumen, CampanaInventario } from '../../src/types';
 import { MARCONA_COLORS } from '../../src/theme/styles';
 import { dataCache, CACHE_KEYS } from '../../src/store/dataCache';
 import { EtiquetaTermicaModal } from '../../src/components/EtiquetaTermicaModal';
+import { formatCategoria } from '../../src/constants/categorias';
 
 export default function FichaBienScreen() {
   const { qr } = useLocalSearchParams<{ qr: string }>();
@@ -295,7 +296,9 @@ export default function FichaBienScreen() {
             ) : (
               <View style={styles.photoPlaceholder}>
                 <Laptop size={56} color={MARCONA_COLORS.slate400} />
-                <Text style={styles.photoCategoryText}>{bien.categoria}</Text>
+                <Text style={styles.photoCategoryText}>
+                  {formatCategoria(bien.categoria, bien.subcategoria)}
+                </Text>
               </View>
             )}
 
@@ -450,7 +453,9 @@ export default function FichaBienScreen() {
             </View>
             <View style={styles.gridCol}>
               <Text style={styles.specLabel}>Categoría</Text>
-              <Text style={styles.specValue}>{bien.categoria}</Text>
+              <Text style={styles.specValue}>
+                {formatCategoria(bien.categoria, bien.subcategoria)}
+              </Text>
             </View>
           </View>
 

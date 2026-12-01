@@ -120,6 +120,7 @@ class BienResource extends JsonResource
             'tipo_gestion' => $this->tipo_gestion,
             'nombre' => $this->nombre,
             'categoria' => $this->categoria,
+            'subcategoria' => $this->subcategoria,
             'marca' => $this->marca,
             'modelo' => $this->modelo,
             'numero_serie' => $this->numero_serie,

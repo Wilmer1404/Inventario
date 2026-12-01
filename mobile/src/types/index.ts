@@ -70,6 +70,7 @@ export interface Bien {
   tipo_gestion: TipoGestionBien;
   nombre: string;
   categoria: string;
+  subcategoria?: string | null;
   marca: string;
   modelo: string;
   numero_serie?: string | null;

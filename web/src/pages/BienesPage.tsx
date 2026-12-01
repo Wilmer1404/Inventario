@@ -26,6 +26,7 @@ import TablePagination from '../components/TablePagination';
 import exportService from '../utils/exportService';
 import { compressImageFile } from '../utils/imageCompressor';
 import { EtiquetaTermicaModal } from '../components/EtiquetaTermicaModal';
+import { CATEGORIAS_PRINCIPALES, getSubcategorias, formatCategoria } from '../constants/categorias';
 
 export const BienesPage: React.FC = () => {
   const { isAdmin } = useAuth();
@@ -503,11 +504,11 @@ export const BienesPage: React.FC = () => {
               className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-red-500"
             >
               <option value="TODOS">Todas las categorías</option>
-              <option value="Equipos de Cómputo">Equipos de Cómputo</option>
-              <option value="Mobiliario">Mobiliario</option>
-              <option value="Vehículos y Maquinaria">Vehículos y Maquinaria</option>
-              <option value="Comunicaciones">Comunicaciones</option>
-              <option value="Audio y Video">Audio y Video</option>
+              {CATEGORIAS_PRINCIPALES.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
             </select>
           </div>
         </div>
@@ -678,7 +679,7 @@ export const BienesPage: React.FC = () => {
                               )}
                             </div>
                             <p className="text-[11px] text-slate-500 truncate">
-                              {bien.marca} · {bien.categoria}
+                              {bien.marca} · {formatCategoria(bien.categoria, bien.subcategoria)}
                             </p>
                             {isBaja && (
                               <p className="text-[10px] text-red-600 mt-0.5 truncate" title={bien.motivo_baja || ''}>
@@ -1030,6 +1031,8 @@ export const BienesPage: React.FC = () => {
                 try {
                   const res = await apiClient.put(`/bienes/${editModalBien.id}`, {
                     nombre: editModalBien.nombre,
+                    categoria: editModalBien.categoria,
+                    subcategoria: editModalBien.subcategoria || null,
                     marca: editModalBien.marca?.trim() || null,
                     modelo: editModalBien.modelo?.trim() || null,
                     numero_serie: editModalBien.numero_serie,
@@ -1071,6 +1074,68 @@ export const BienesPage: React.FC = () => {
                   required
                   className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white"
                 />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">Categoría Principal</label>
+                  <select
+                    value={editModalBien.categoria || ''}
+                    onChange={(e) => {
+                      const cat = e.target.value;
+                      const subs = getSubcategorias(cat);
+                      setEditModalBien({
+                        ...editModalBien,
+                        categoria: cat,
+                        subcategoria: subs.length === 1 ? subs[0] : null,
+                      });
+                    }}
+                    required
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white"
+                  >
+                    <option value="">Seleccione categoría...</option>
+                    {editModalBien.categoria &&
+                      !CATEGORIAS_PRINCIPALES.includes(editModalBien.categoria) && (
+                        <option value={editModalBien.categoria}>
+                          {editModalBien.categoria} (heredada)
+                        </option>
+                      )}
+                    {CATEGORIAS_PRINCIPALES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">Subcategoría</label>
+                  {(() => {
+                    const subs = getSubcategorias(editModalBien.categoria);
+                    const current = editModalBien.subcategoria || '';
+                    const legacy = current && !subs.includes(current);
+                    return (
+                      <select
+                        value={current}
+                        onChange={(e) =>
+                          setEditModalBien({
+                            ...editModalBien,
+                            subcategoria: e.target.value || null,
+                          })
+                        }
+                        disabled={subs.length === 0 && !legacy}
+                        className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white disabled:bg-slate-100 disabled:text-slate-400"
+                      >
+                        <option value="">Seleccione subcategoría...</option>
+                        {legacy && <option value={current}>{current} (heredada)</option>}
+                        {subs.map((s) => (
+                          <option key={s} value={s}>
+                            {s}
+                          </option>
+                        ))}
+                      </select>
+                    );
+                  })()}
+                </div>
               </div>
 
               <div className="grid grid-cols-2 gap-3">
