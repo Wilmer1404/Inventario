@@ -28,12 +28,9 @@ import { BluetoothPrinterPickerModal } from './BluetoothPrinterPickerModal';
 import { buildThermalLabelHtml } from '../utils/thermalLabelAssets';
 import {
   getSavedPrinter,
-  getInvertPolarity,
-  getPrinterOffsetXMm,
-  getPrinterOffsetYMm,
-  buildTsplFromPngBase64,
-  printTsplData,
-  isBluetoothNativeAvailable,
+  printPngLabelToSavedPrinter,
+  isClassicBluetoothAvailable,
+  isBleBluetoothAvailable,
   type SavedPrinter,
 } from '../services/bluetoothPrinter';
 import { MARCONA_COLORS } from '../theme/styles';
@@ -75,7 +72,12 @@ export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
   const executeBluetoothPrint = async (targetPrinter: SavedPrinter) => {
     if (!viewShotRef.current) return;
 
-    if (!isBluetoothNativeAvailable()) {
+    const nativeAvailable =
+      targetPrinter.transport === 'classic'
+        ? isClassicBluetoothAvailable()
+        : isBleBluetoothAvailable();
+
+    if (!nativeAvailable) {
       Alert.alert(
         'Modo Expo Go Detectado',
         'La impresión Bluetooth TSPL directa requiere el APK compilado instalado en el celular. Puede usar la opción universal "Imprimir / PDF (Sistema)".'
@@ -96,21 +98,13 @@ export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
         quality: 1,
       });
 
-      setBluetoothStatus('Generando trama TSPL (400×240)...');
-      const [invert, offsetXMm, offsetYMm] = await Promise.all([
-        getInvertPolarity(),
-        getPrinterOffsetXMm(),
-        getPrinterOffsetYMm(),
-      ]);
-      const tsplPayload = buildTsplFromPngBase64(pngBase64, {
-        invertPolarity: invert,
-        offsetXMm,
-        offsetYMm,
-      });
-
-      await printTsplData(targetPrinter.id, tsplPayload, (progressMsg) => {
-        setBluetoothStatus(progressMsg);
-      });
+      await printPngLabelToSavedPrinter(
+        pngBase64,
+        (progressMsg) => {
+          setBluetoothStatus(progressMsg);
+        },
+        targetPrinter
+      );
 
       setBluetoothStatus('¡Etiqueta impresa con éxito!');
       setTimeout(() => {
@@ -299,7 +293,11 @@ export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
                   <View style={styles.btPrinterInfoRow}>
                     <Text style={styles.btPrinterInfoText} numberOfLines={1}>
                       {savedPrinter
-                        ? `Impresora: ${savedPrinter.name}`
+                        ? `Impresora: ${savedPrinter.name} (${
+                            savedPrinter.transport === 'classic'
+                              ? 'Bluetooth Clásico'
+                              : 'BLE'
+                          })`
                         : 'Sin impresora vinculada'}
                     </Text>
                     <TouchableOpacity

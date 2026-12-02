@@ -1,6 +1,13 @@
-import { PermissionsAndroid, Platform } from 'react-native';
+import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import UPNG from 'upng-js';
+import type {
+  BluetoothDevice,
+  BluetoothEventSubscription,
+  BluetoothNativeDevice,
+} from 'react-native-bluetooth-classic';
+
+type RNBluetoothClassicModule = typeof import('react-native-bluetooth-classic').default;
 
 // Claves de almacenamiento persistente
 const STORAGE_PRINTER_KEY = '@marcona_printer:preferred';
@@ -8,9 +15,32 @@ const STORAGE_POLARITY_KEY = '@marcona_printer:invert_polarity';
 const STORAGE_OFFSET_X_KEY = '@marcona_printer:offset_x_mm';
 const STORAGE_OFFSET_Y_KEY = '@marcona_printer:offset_y_mm';
 
+export type PrinterTransport = 'classic' | 'ble';
+
 export interface SavedPrinter {
   id: string;
   name: string;
+  transport: PrinterTransport;
+}
+
+export interface DiscoveredPrinter extends SavedPrinter {
+  bonded?: boolean;
+}
+
+export const PRIORITY_PRINTER_REGEX = /xp-|p323|5e29|xprinter|printer|bt-/i;
+
+export function isLikelyThermalPrinter(name: string): boolean {
+  return PRIORITY_PRINTER_REGEX.test(name);
+}
+
+export function sortDiscoveredPrinters<T extends { name: string }>(list: T[]): T[] {
+  return [...list].sort((a, b) => {
+    const prioA = isLikelyThermalPrinter(a.name);
+    const prioB = isLikelyThermalPrinter(b.name);
+    if (prioA && !prioB) return -1;
+    if (!prioA && prioB) return 1;
+    return a.name.localeCompare(b.name);
+  });
 }
 
 // -------------------------------------------------------------
@@ -74,13 +104,55 @@ export function stringToUint8Array(str: string): Uint8Array {
 }
 
 // -------------------------------------------------------------
-// CARGA SEGURA DEL MÓDULO NATIVO BLE (HERMES & EXPO GO SAFE)
+// CARGA SEGURA DE MÓDULOS NATIVOS (BLUETOOTH CLÁSICO SPP + BLE)
 // -------------------------------------------------------------
+let classicChecked = false;
+let classicAvailable = false;
+let classicModuleRef: RNBluetoothClassicModule | null = null;
+
+export function isClassicBluetoothAvailable(): boolean {
+  if (Platform.OS !== 'android') return false;
+  if (classicChecked) return classicAvailable;
+  try {
+    if (!NativeModules?.RNBluetoothClassic) {
+      classicAvailable = false;
+      classicChecked = true;
+      return false;
+    }
+    const mod = require('react-native-bluetooth-classic');
+    const classic: RNBluetoothClassicModule | undefined = mod?.default ?? mod;
+    if (
+      classic &&
+      typeof classic.getBondedDevices === 'function' &&
+      typeof classic.connectToDevice === 'function' &&
+      typeof classic.writeToDevice === 'function'
+    ) {
+      classicModuleRef = classic;
+      classicAvailable = true;
+    } else {
+      classicAvailable = false;
+    }
+  } catch {
+    classicAvailable = false;
+  }
+  classicChecked = true;
+  return classicAvailable;
+}
+
+function getClassicBluetooth(): RNBluetoothClassicModule {
+  if (!isClassicBluetoothAvailable() || !classicModuleRef) {
+    throw new Error(
+      'La impresión por Bluetooth Clásico requiere el APK instalado en Android. En Expo Go use la opción "Imprimir / PDF".'
+    );
+  }
+  return classicModuleRef;
+}
+
 let bleManagerInstance: any = null;
 let bleChecked = false;
 let bleAvailable = false;
 
-export function isBluetoothNativeAvailable(): boolean {
+export function isBleBluetoothAvailable(): boolean {
   if (bleChecked) return bleAvailable;
   try {
     const plx = require('react-native-ble-plx');
@@ -96,8 +168,12 @@ export function isBluetoothNativeAvailable(): boolean {
   return bleAvailable;
 }
 
+export function isBluetoothNativeAvailable(): boolean {
+  return isClassicBluetoothAvailable() || isBleBluetoothAvailable();
+}
+
 export function getBleManager(): any {
-  if (!isBluetoothNativeAvailable()) {
+  if (!isBleBluetoothAvailable()) {
     throw new Error(
       'La impresión Bluetooth directa requiere el APK instalado en el dispositivo. En Expo Go use la opción "Imprimir / PDF".'
     );
@@ -156,14 +232,32 @@ export async function requestBluetoothPermissions(): Promise<boolean> {
 export async function getSavedPrinter(): Promise<SavedPrinter | null> {
   try {
     const raw = await AsyncStorage.getItem(STORAGE_PRINTER_KEY);
-    return raw ? JSON.parse(raw) : null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed.id !== 'string' || typeof parsed.name !== 'string') {
+      return null;
+    }
+    const transport: PrinterTransport =
+      parsed.transport === 'classic' || parsed.transport === 'ble'
+        ? parsed.transport
+        : 'ble';
+    return {
+      id: parsed.id,
+      name: parsed.name,
+      transport,
+    };
   } catch {
     return null;
   }
 }
 
 export async function savePrinter(printer: SavedPrinter): Promise<void> {
-  await AsyncStorage.setItem(STORAGE_PRINTER_KEY, JSON.stringify(printer));
+  const normalized: SavedPrinter = {
+    id: printer.id,
+    name: printer.name,
+    transport: printer.transport === 'classic' ? 'classic' : 'ble',
+  };
+  await AsyncStorage.setItem(STORAGE_PRINTER_KEY, JSON.stringify(normalized));
 }
 
 export async function removeSavedPrinter(): Promise<void> {
@@ -224,10 +318,204 @@ export async function setPrinterOffsetYMm(val: number): Promise<void> {
 }
 
 // -------------------------------------------------------------
+// BLUETOOTH CLÁSICO (RFCOMM / SPP — PRINCIPAL EN ANDROID)
+// -------------------------------------------------------------
+function mapClassicDevice(
+  device: BluetoothDevice | BluetoothNativeDevice,
+  bonded?: boolean
+): DiscoveredPrinter | null {
+  const id = (device.address || device.id || '').trim();
+  if (!id) return null;
+  const name = (device.name || id).trim();
+  return {
+    id,
+    name,
+    transport: 'classic',
+    bonded: bonded ?? Boolean(device.bonded),
+  };
+}
+
+export async function getBondedClassicPrinters(): Promise<DiscoveredPrinter[]> {
+  const classic = getClassicBluetooth();
+
+  const permOk = await requestBluetoothPermissions();
+  if (!permOk) {
+    throw new Error('Permisos Bluetooth denegados por el sistema.');
+  }
+
+  const enabled = await classic.isBluetoothEnabled();
+  if (!enabled) {
+    throw new Error('Activa el Bluetooth del teléfono e intenta nuevamente.');
+  }
+
+  const bondedDevices = await classic.getBondedDevices();
+  const dedupMap = new Map<string, DiscoveredPrinter>();
+
+  for (const device of bondedDevices) {
+    const mapped = mapClassicDevice(device, true);
+    if (!mapped) continue;
+    const key = mapped.id.toUpperCase();
+    if (!dedupMap.has(key)) {
+      dedupMap.set(key, mapped);
+    }
+  }
+
+  return sortDiscoveredPrinters(Array.from(dedupMap.values()));
+}
+
+export async function cancelClassicDiscovery(): Promise<void> {
+  if (!isClassicBluetoothAvailable() || !classicModuleRef) return;
+  try {
+    await classicModuleRef.cancelDiscovery();
+  } catch {
+    // Ignorar si no había descubrimiento activo
+  }
+}
+
+export async function discoverClassicPrinters(
+  timeoutMs: number = 8000,
+  onDeviceFound?: (device: DiscoveredPrinter) => void
+): Promise<DiscoveredPrinter[]> {
+  const classic = getClassicBluetooth();
+
+  const permOk = await requestBluetoothPermissions();
+  if (!permOk) {
+    throw new Error('Permisos Bluetooth denegados por el sistema.');
+  }
+
+  const enabled = await classic.isBluetoothEnabled();
+  if (!enabled) {
+    throw new Error('Activa el Bluetooth del teléfono e intenta nuevamente.');
+  }
+
+  const foundMap = new Map<string, DiscoveredPrinter>();
+  let subscription: BluetoothEventSubscription | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const registerDevice = (rawDevice: BluetoothDevice | BluetoothNativeDevice) => {
+    const mapped = mapClassicDevice(rawDevice);
+    if (!mapped) return;
+    const key = mapped.id.toUpperCase();
+    if (!foundMap.has(key)) {
+      foundMap.set(key, mapped);
+      onDeviceFound?.(mapped);
+    }
+  };
+
+  try {
+    try {
+      subscription = classic.onDeviceDiscovered((event) => {
+        if (event?.device) {
+          registerDevice(event.device);
+        }
+      });
+    } catch {
+      subscription = null;
+    }
+
+    timer = setTimeout(() => {
+      classic.cancelDiscovery().catch(() => {});
+    }, timeoutMs);
+
+    const discovered = await classic.startDiscovery();
+    if (Array.isArray(discovered)) {
+      for (const dev of discovered) {
+        registerDevice(dev);
+      }
+    }
+  } finally {
+    if (timer) {
+      clearTimeout(timer);
+    }
+    if (subscription) {
+      try {
+        subscription.remove();
+      } catch {
+        // Ignorar
+      }
+    }
+    try {
+      await classic.cancelDiscovery();
+    } catch {
+      // Ignorar si ya fue cancelado
+    }
+  }
+
+  return sortDiscoveredPrinters(Array.from(foundMap.values()));
+}
+
+export async function sendTsplClassic(
+  address: string,
+  payload: Uint8Array,
+  onProgress?: (message: string) => void
+): Promise<void> {
+  const classic = getClassicBluetooth();
+
+  const permOk = await requestBluetoothPermissions();
+  if (!permOk) {
+    throw new Error('Permisos Bluetooth denegados por el sistema.');
+  }
+
+  const enabled = await classic.isBluetoothEnabled();
+  if (!enabled) {
+    throw new Error('Activa el Bluetooth del teléfono e intenta nuevamente.');
+  }
+
+  onProgress?.('Conectando por Bluetooth Clásico...');
+
+  try {
+    let connected = false;
+    try {
+      connected = await classic.isDeviceConnected(address);
+    } catch {
+      connected = false;
+    }
+
+    if (!connected) {
+      await classic.connectToDevice(address, { delimiter: '\n' });
+    }
+
+    onProgress?.('Transmitiendo etiqueta...');
+
+    const chunkSize = 512;
+    const totalBytes = payload.length;
+
+    for (let offset = 0; offset < totalBytes; offset += chunkSize) {
+      const end = Math.min(offset + chunkSize, totalBytes);
+      const chunk = payload.subarray(offset, end);
+      const chunkBase64 = uint8ArrayToBase64(chunk);
+
+      const written = await classic.writeToDevice(address, chunkBase64, 'base64');
+      if (written === false) {
+        throw new Error('La impresora no confirmó la escritura de datos.');
+      }
+
+      await new Promise((r) => setTimeout(r, 25));
+    }
+
+    onProgress?.('Finalizando impresión...');
+    await new Promise((r) => setTimeout(r, 300));
+  } catch (err: any) {
+    throw new Error(
+      err?.message || 'Error al comunicarse con la impresora por Bluetooth Clásico.'
+    );
+  } finally {
+    try {
+      const stillConnected = await classic.isDeviceConnected(address);
+      if (stillConnected) {
+        await classic.disconnectFromDevice(address);
+      }
+    } catch {
+      // Ignorar si la impresora ya cerró el socket
+    }
+  }
+}
+
+// -------------------------------------------------------------
 // ESCANEO DE DISPOSITIVOS BLE
 // -------------------------------------------------------------
 export async function scanPrinters(
-  onDeviceFound: (device: SavedPrinter) => void,
+  onDeviceFound: (device: DiscoveredPrinter) => void,
   durationMs: number = 8000
 ): Promise<() => void> {
   const permOk = await requestBluetoothPermissions();
@@ -241,7 +529,7 @@ export async function scanPrinters(
   // Verificar estado del adaptador Bluetooth
   const state = await manager.state();
   if (state !== 'PoweredOn') {
-    throw new Error('El Bluetooth del celular está apagado. Por favor enciéndalo para continuar.');
+    throw new Error('Activa el Bluetooth del teléfono e intenta nuevamente.');
   }
 
   manager.startDeviceScan(
@@ -253,20 +541,25 @@ export async function scanPrinters(
       }
       if (!device) return;
 
-      const deviceId = device.id;
+      const deviceId = (device.id || '').trim();
       const deviceName = (device.name || device.localName || '').trim();
+      const normalizedKey = deviceId.toUpperCase();
 
-      if (deviceId && deviceName && !seenIds.has(deviceId)) {
-        seenIds.add(deviceId);
+      if (deviceId && deviceName && !seenIds.has(normalizedKey)) {
+        seenIds.add(normalizedKey);
         onDeviceFound({
           id: deviceId,
           name: deviceName,
+          transport: 'ble',
         });
       }
     }
   );
 
+  let stopped = false;
   const stopScan = () => {
+    if (stopped) return;
+    stopped = true;
     try {
       manager.stopDeviceScan();
     } catch {
@@ -308,7 +601,7 @@ export function buildTsplFromPngBase64(
   const srcHeight = img.height;
 
   // 2. Dimensiones exactas 203 DPI para 50 mm × 30 mm (8 dots/mm)
-  const targetWidth = 400;  // 50 mm * 8 dots/mm = 400 dots
+  const targetWidth = 400; // 50 mm * 8 dots/mm = 400 dots
   const targetHeight = 240; // 30 mm * 8 dots/mm = 240 dots
   const bytesPerRow = targetWidth / 8; // 50 bytes por fila
 
@@ -416,7 +709,11 @@ async function discoverWritableCharacteristic(device: any): Promise<{
     const characteristics = await s.characteristics();
     for (const c of characteristics) {
       if (c.isWritableWithoutResponse || c.isWritableWithResponse) {
-        if (isKnownService || c.uuid.toLowerCase().includes('2af1') || c.uuid.toLowerCase().includes('ffe1')) {
+        if (
+          isKnownService ||
+          c.uuid.toLowerCase().includes('2af1') ||
+          c.uuid.toLowerCase().includes('ffe1')
+        ) {
           return {
             serviceUUID: s.uuid,
             characteristicUUID: c.uuid,
@@ -447,14 +744,14 @@ async function discoverWritableCharacteristic(device: any): Promise<{
 // -------------------------------------------------------------
 // ENVÍO DE DATOS TSPL POR BLOQUES (BLE CHUNKING)
 // -------------------------------------------------------------
-export async function printTsplData(
+async function sendTsplBle(
   printerId: string,
   tsplBytes: Uint8Array,
   onProgress?: (message: string) => void
 ): Promise<void> {
   const manager = getBleManager();
 
-  onProgress?.('Conectando a impresora...');
+  onProgress?.('Conectando a impresora (BLE)...');
   let device: any = null;
 
   try {
@@ -514,7 +811,7 @@ export async function printTsplData(
     // Pausa para asegurar recepción completa antes de cerrar conexión
     await new Promise((r) => setTimeout(r, 250));
   } catch (err: any) {
-    throw new Error(err.message || 'Error al comunicarse con la impresora Bluetooth.');
+    throw new Error(err?.message || 'Error al comunicarse con la impresora Bluetooth.');
   } finally {
     if (device) {
       try {
@@ -527,10 +824,77 @@ export async function printTsplData(
 }
 
 // -------------------------------------------------------------
+// ENRUTAMIENTO AUTOMÁTICO (BLUETOOTH CLÁSICO SPP vs BLE)
+// -------------------------------------------------------------
+async function resolvePrinterTarget(
+  printerOrId: SavedPrinter | string,
+  transportOverride?: PrinterTransport
+): Promise<{ id: string; transport: PrinterTransport }> {
+  if (typeof printerOrId !== 'string') {
+    return {
+      id: printerOrId.id,
+      transport: transportOverride ?? printerOrId.transport ?? 'ble',
+    };
+  }
+
+  if (transportOverride) {
+    return { id: printerOrId, transport: transportOverride };
+  }
+
+  const saved = await getSavedPrinter();
+  if (saved && saved.id.toUpperCase() === printerOrId.toUpperCase()) {
+    return { id: saved.id, transport: saved.transport };
+  }
+
+  return { id: printerOrId, transport: 'ble' };
+}
+
+export async function printTsplData(
+  printerOrId: SavedPrinter | string,
+  tsplBytes: Uint8Array,
+  onProgress?: (message: string) => void,
+  transportOverride?: PrinterTransport
+): Promise<void> {
+  const target = await resolvePrinterTarget(printerOrId, transportOverride);
+
+  if (target.transport === 'classic') {
+    await sendTsplClassic(target.id, tsplBytes, onProgress);
+  } else {
+    await sendTsplBle(target.id, tsplBytes, onProgress);
+  }
+}
+
+export async function printPngLabelToSavedPrinter(
+  pngBase64: string,
+  onProgress?: (message: string) => void,
+  printerOverride?: SavedPrinter
+): Promise<void> {
+  const targetPrinter = printerOverride ?? (await getSavedPrinter());
+  if (!targetPrinter) {
+    throw new Error('No hay una impresora Bluetooth vinculada.');
+  }
+
+  onProgress?.('Generando trama TSPL (400×240)...');
+  const [invertPolarity, offsetXMm, offsetYMm] = await Promise.all([
+    getInvertPolarity(),
+    getPrinterOffsetXMm(),
+    getPrinterOffsetYMm(),
+  ]);
+
+  const tsplPayload = buildTsplFromPngBase64(pngBase64, {
+    invertPolarity,
+    offsetXMm,
+    offsetYMm,
+  });
+
+  await printTsplData(targetPrinter, tsplPayload, onProgress);
+}
+
+// -------------------------------------------------------------
 // IMPRESIÓN DE ETIQUETA DE PRUEBA (50 × 30 mm)
 // -------------------------------------------------------------
 export async function printTestLabelTspl(
-  printerId: string,
+  printerOrId: SavedPrinter | string,
   onProgress?: (msg: string) => void,
   calibration?: { offsetXMm?: number; offsetYMm?: number }
 ): Promise<void> {
@@ -566,5 +930,5 @@ export async function printTestLabelTspl(
     `PRINT 1,1\r\n`;
 
   const bytes = stringToUint8Array(testTspl);
-  await printTsplData(printerId, bytes, onProgress);
+  await printTsplData(printerOrId, bytes, onProgress);
 }

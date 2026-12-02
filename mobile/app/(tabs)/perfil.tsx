@@ -39,7 +39,8 @@ import {
   getPrinterOffsetYMm,
   setPrinterOffsetYMm,
   printTestLabelTspl,
-  isBluetoothNativeAvailable,
+  isClassicBluetoothAvailable,
+  isBleBluetoothAvailable,
   type SavedPrinter,
 } from '../../src/services/bluetoothPrinter';
 import { BluetoothPrinterPickerModal } from '../../src/components/BluetoothPrinterPickerModal';
@@ -107,7 +108,12 @@ export default function PerfilScreen() {
       return;
     }
 
-    if (!isBluetoothNativeAvailable()) {
+    const nativeAvailable =
+      savedPrinter.transport === 'classic'
+        ? isClassicBluetoothAvailable()
+        : isBleBluetoothAvailable();
+
+    if (!nativeAvailable) {
       Alert.alert(
         'Modo Expo Go Detectado',
         'La comunicación Bluetooth TSPL directa requiere el APK compilado instalado en el celular.'
@@ -117,7 +123,7 @@ export default function PerfilScreen() {
 
     try {
       setTestingPrinter(true);
-      await printTestLabelTspl(savedPrinter.id, undefined, { offsetXMm, offsetYMm });
+      await printTestLabelTspl(savedPrinter, undefined, { offsetXMm, offsetYMm });
       Alert.alert('Prueba Enviada', `Se envió la etiqueta de calibración 50×30 mm a ${savedPrinter.name}.`);
     } catch (err: any) {
       Alert.alert('Error de Conexión', err.message || 'No se pudo comunicar con la impresora.');
@@ -292,9 +298,32 @@ export default function PerfilScreen() {
               />
             </View>
             <View style={styles.printerInfoCol}>
-              <Text style={styles.printerNameText}>
-                {savedPrinter ? savedPrinter.name : 'Sin impresora vinculada'}
-              </Text>
+              <View style={styles.printerNameRow}>
+                <Text style={styles.printerNameText} numberOfLines={1}>
+                  {savedPrinter ? savedPrinter.name : 'Sin impresora vinculada'}
+                </Text>
+                {savedPrinter && (
+                  <View
+                    style={[
+                      styles.printerTransportBadge,
+                      savedPrinter.transport === 'classic'
+                        ? styles.printerTransportBadgeClassic
+                        : styles.printerTransportBadgeBle,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.printerTransportBadgeText,
+                        savedPrinter.transport === 'classic'
+                          ? styles.printerTransportBadgeTextClassic
+                          : styles.printerTransportBadgeTextBle,
+                      ]}
+                    >
+                      {savedPrinter.transport === 'classic' ? 'Bluetooth Clásico' : 'BLE'}
+                    </Text>
+                  </View>
+                )}
+              </View>
               <Text style={styles.printerMacText}>
                 {savedPrinter ? savedPrinter.id : 'Compatible con Xprinter XP-P323B (TSPL)'}
               </Text>
@@ -791,10 +820,38 @@ const styles = StyleSheet.create({
   printerInfoCol: {
     flex: 1,
   },
+  printerNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
   printerNameText: {
     fontSize: 14,
     fontWeight: '700',
     color: MARCONA_COLORS.slate800,
+    flexShrink: 1,
+  },
+  printerTransportBadge: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  printerTransportBadgeClassic: {
+    backgroundColor: '#DBEAFE',
+  },
+  printerTransportBadgeBle: {
+    backgroundColor: '#F3E8FF',
+  },
+  printerTransportBadgeText: {
+    fontSize: 10,
+    fontWeight: '700',
+  },
+  printerTransportBadgeTextClassic: {
+    color: '#1D4ED8',
+  },
+  printerTransportBadgeTextBle: {
+    color: '#7E22CE',
   },
   printerMacText: {
     fontSize: 11,
