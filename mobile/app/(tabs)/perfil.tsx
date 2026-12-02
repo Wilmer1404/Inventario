@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import {
   LogOut,
   ShieldCheck,
@@ -23,6 +24,7 @@ import {
   RefreshCw,
   Printer,
   Bluetooth,
+  DownloadCloud,
 } from 'lucide-react-native';
 import apiClient from '../../src/services/apiClient';
 import { authStore } from '../../src/store/authStore';
@@ -44,6 +46,16 @@ import {
   type SavedPrinter,
 } from '../../src/services/bluetoothPrinter';
 import { BluetoothPrinterPickerModal } from '../../src/components/BluetoothPrinterPickerModal';
+
+type ExpoUpdatesModule = typeof import('expo-updates');
+
+function getSafeUpdatesModule(): ExpoUpdatesModule | null {
+  try {
+    return require('expo-updates') as ExpoUpdatesModule;
+  } catch {
+    return null;
+  }
+}
 
 export default function PerfilScreen() {
   const router = useRouter();
@@ -79,6 +91,81 @@ export default function PerfilScreen() {
   }, []);
 
   const [syncing, setSyncing] = useState(false);
+  const [checkingOta, setCheckingOta] = useState(false);
+  const [otaStatusText, setOtaStatusText] = useState<string | null>(null);
+
+  const isExpoGo = Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+  const appVersion = Constants.expoConfig?.version || '1.0.0';
+  const updatesMod = getSafeUpdatesModule();
+  const isOtaSupported = Boolean(
+    !__DEV__ &&
+      !isExpoGo &&
+      Platform.OS !== 'web' &&
+      updatesMod &&
+      updatesMod.isEnabled &&
+      typeof updatesMod.checkForUpdateAsync === 'function'
+  );
+  const otaChannel = updatesMod?.channel || null;
+  const otaShortId = updatesMod?.updateId ? updatesMod.updateId.slice(0, 8) : null;
+
+  const handleCheckOtaUpdate = async () => {
+    if (!isOtaSupported || !updatesMod) {
+      Alert.alert(
+        'Actualizaciones OTA',
+        'La verificación de actualizaciones OTA opera en el APK instalado. En modo desarrollo o Expo Go no está habilitada.'
+      );
+      return;
+    }
+
+    try {
+      setCheckingOta(true);
+      setOtaStatusText('Buscando actualizaciones...');
+      const check = await updatesMod.checkForUpdateAsync();
+
+      if (!check.isAvailable) {
+        setOtaStatusText('App actualizada');
+        Alert.alert(
+          'Sin actualizaciones',
+          'Tu aplicación ya cuenta con la última versión disponible.'
+        );
+        return;
+      }
+
+      setOtaStatusText('Descargando actualización...');
+      const fetched = await updatesMod.fetchUpdateAsync();
+      if (fetched.isNew) {
+        setOtaStatusText('Actualización lista para reiniciar');
+        Alert.alert(
+          'Actualización disponible',
+          'Se descargó una nueva versión de Patrimonio Marcona. ¿Desea reiniciar ahora para aplicarla?',
+          [
+            { text: 'Más tarde', style: 'cancel' },
+            {
+              text: 'Reiniciar ahora',
+              onPress: () => {
+                updatesMod.reloadAsync().catch(() => {
+                  Alert.alert(
+                    'Reinicio pendiente',
+                    'Cierre y vuelva a abrir la app para aplicar la actualización.'
+                  );
+                });
+              },
+            },
+          ]
+        );
+      } else {
+        setOtaStatusText('App actualizada');
+      }
+    } catch (err: any) {
+      setOtaStatusText(null);
+      Alert.alert(
+        'Error al verificar actualización',
+        err?.message || 'No se pudo consultar el servidor de actualizaciones. Verifique su conexión a internet.'
+      );
+    } finally {
+      setCheckingOta(false);
+    }
+  };
 
   const handleSyncData = async () => {
     try {
@@ -185,7 +272,8 @@ export default function PerfilScreen() {
     );
   };
 
-  const apiUrl = process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:8000/api/v1';
+  const apiUrl =
+    process.env.EXPO_PUBLIC_API_URL || 'https://api-patrimonio.munimarcona.gob.pe/api/v1';
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -544,6 +632,44 @@ export default function PerfilScreen() {
             <Text style={styles.apiText} numberOfLines={1}>
               {apiUrl}
             </Text>
+          </View>
+        </View>
+
+        {/* Control discreto de Actualización OTA */}
+        <View style={styles.card}>
+          <Text style={styles.sectionHeader}>Versión y Actualización (OTA)</Text>
+          <View style={styles.otaRow}>
+            <View style={styles.otaInfoCol}>
+              <Text style={styles.otaVersionText}>
+                v{appVersion}
+                {otaChannel ? ` · canal ${otaChannel}` : ''}
+              </Text>
+              <Text style={styles.otaSubtext}>
+                {otaStatusText
+                  ? otaStatusText
+                  : isOtaSupported
+                  ? otaShortId
+                    ? `Parche OTA: ${otaShortId}`
+                    : 'Compilación base (APK)'
+                  : 'Modo Expo Go / Desarrollo'}
+              </Text>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.otaBtn, checkingOta && styles.otaBtnDisabled]}
+              onPress={handleCheckOtaUpdate}
+              disabled={checkingOta}
+              activeOpacity={0.8}
+            >
+              {checkingOta ? (
+                <ActivityIndicator size="small" color={MARCONA_COLORS.blue} />
+              ) : (
+                <>
+                  <DownloadCloud size={14} color={MARCONA_COLORS.blue} />
+                  <Text style={styles.otaBtnText}>Buscar</Text>
+                </>
+              )}
+            </TouchableOpacity>
           </View>
         </View>
 
@@ -1040,5 +1166,45 @@ const styles = StyleSheet.create({
   calibNoteBold: {
     fontWeight: '700',
     color: '#78350F',
+  },
+  otaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  otaInfoCol: {
+    flex: 1,
+  },
+  otaVersionText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: MARCONA_COLORS.slate800,
+  },
+  otaSubtext: {
+    fontSize: 11,
+    color: MARCONA_COLORS.slate500,
+    marginTop: 2,
+  },
+  otaBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    gap: 6,
+    minWidth: 84,
+  },
+  otaBtnDisabled: {
+    opacity: 0.65,
+  },
+  otaBtnText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: MARCONA_COLORS.blue,
   },
 });

@@ -7,6 +7,15 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
     "scheme": "patrimonio-marcona",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "url": "https://u.expo.dev/035a6369-9e89-4bc2-89f4-840eeccbdc80"
+    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "pe.gob.munimarcona.patrimonio",
@@ -64,7 +73,8 @@
           "modes": ["central"],
           "bluetoothAlwaysPermission": "Patrimonio Marcona requiere Bluetooth para conectarse a la impresora térmica portátil XP-P323B e imprimir etiquetas de bienes."
         }
-      ]
+      ],
+      "./plugins/withBluetoothClassicBuildConfig"
     ],
     "extra": {
       "router": {

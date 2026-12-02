@@ -1,0 +1,75 @@
+name: Mobile OTA Update (EAS)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'mobile/**'
+      - '!mobile/**/*.md'
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: 'Canal / rama de EAS Update a publicar'
+        required: true
+        default: 'preview'
+        type: choice
+        options:
+          - preview
+          - production
+      message:
+        description: 'Mensaje opcional para la actualización OTA'
+        required: false
+        default: ''
+
+concurrency:
+  group: mobile-ota-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  publish-ota:
+    name: Publicar actualización OTA en EAS
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+
+    env:
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+      EXPO_PUBLIC_API_URL: https://api-patrimonio.munimarcona.gob.pe/api/v1
+
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Configurar Expo y EAS CLI
+        uses: expo/expo-github-action@v8
+        with:
+          eas-version: latest
+          token: ${{ secrets.EXPO_TOKEN }}
+
+      - name: Instalar dependencias de mobile
+        run: npm ci
+
+      - name: Validar TypeScript
+        run: npx tsc --noEmit
+
+      - name: Publicar EAS Update (OTA)
+        env:
+          TARGET_BRANCH: ${{ github.event_name == 'workflow_dispatch' && inputs.branch || 'preview' }}
+          UPDATE_MESSAGE: ${{ github.event_name == 'workflow_dispatch' && inputs.message != '' && inputs.message || github.event.head_commit.message || 'Actualización OTA desde main' }}
+        run: |
+          eas update \
+            --branch "$TARGET_BRANCH" \
+            --message "$UPDATE_MESSAGE" \
+            --non-interactive
