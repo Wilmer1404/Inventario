@@ -1,5 +1,6 @@
 import QRCode from 'qrcode';
 import type { Bien } from '../types';
+import { getEtiquetaComponenteLabel } from '../constants/categorias';
 
 export const ESCUDO_THERMAL_B64 =
   'iVBORw0KGgoAAAANSUhEUgAAAIwAAACWAQAAAAAk9l1uAAAEHUlEQVR4nJWWPW8cVRSGn7kz2Cvi' +
@@ -93,12 +94,7 @@ export async function buildThermalLabelHtml(bien: Bien): Promise<string> {
     return 'font-size: 4.4pt; line-height: 1.15;';
   };
 
-  let compText = (
-    bien.nombre ||
-    bien.subcategoria ||
-    bien.categoria ||
-    'BIEN PATRIMONIAL'
-  ).toUpperCase();
+  let compText = getEtiquetaComponenteLabel(bien);
   if (compText.length > 36) {
     compText = compText.slice(0, 33) + '...';
   }

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { X, Printer, FileDown, CheckCircle2 } from 'lucide-react';
 import type { Bien } from '../types';
+import { getEtiquetaComponenteLabel } from '../constants/categorias';
 import { EtiquetaPatrimonialCanvas } from './EtiquetaPatrimonialCanvas';
 import {
   printThermalLabel,
@@ -104,7 +105,7 @@ export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
             <div className="flex justify-between items-center">
               <span className="text-slate-500 font-medium">Componente:</span>
               <span className="font-semibold text-slate-800 text-right truncate max-w-[260px]">
-                {bien.nombre || bien.subcategoria || bien.categoria || 'BIEN PATRIMONIAL'}
+                {getEtiquetaComponenteLabel(bien)}
               </span>
             </div>
             <div className="flex justify-between items-center">

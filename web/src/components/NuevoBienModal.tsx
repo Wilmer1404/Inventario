@@ -328,6 +328,14 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
           }
         }
 
+        // Garantizar que subcategoria, nombre y categoria estén presentes en la vista previa de etiqueta
+        finalBien = {
+          ...finalBien,
+          nombre: (finalBien.nombre || '').trim() || nombre.trim() || null,
+          categoria: (finalBien.categoria || '').trim() || categoria.trim() || null,
+          subcategoria: (finalBien.subcategoria || '').trim() || subcategoria.trim() || null,
+        };
+
         // Notificar al padre y emitir evento global para actualizar catálogos
         if (onCreated) onCreated(finalBien);
         if (onSuccess) onSuccess();

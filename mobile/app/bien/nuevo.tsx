@@ -404,6 +404,14 @@ export default function NuevoBienScreen() {
           dataCache.invalidate(CACHE_KEYS.TRABAJADORES),
         ]);
 
+        // Garantizar que subcategoria, nombre y categoria estén presentes en el modal de etiqueta
+        nuevoBien = {
+          ...nuevoBien,
+          nombre: (nuevoBien.nombre || '').trim() || nombre.trim() || null,
+          categoria: (nuevoBien.categoria || '').trim() || categoria.trim() || null,
+          subcategoria: (nuevoBien.subcategoria || '').trim() || subcategoria.trim() || null,
+        };
+
         // Abrir modal de vista previa e impresión de la etiqueta térmica
         setCreatedBien(nuevoBien);
         setThermalModalVisible(true);

@@ -34,6 +34,7 @@ import {
   type SavedPrinter,
 } from '../services/bluetoothPrinter';
 import { MARCONA_COLORS } from '../theme/styles';
+import { getEtiquetaComponenteLabel } from '../constants/categorias';
 
 interface EtiquetaTermicaModalProps {
   visible: boolean;
@@ -220,7 +221,7 @@ export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
                   <Text style={styles.qrBadgeText}>{bien.codigo_qr}</Text>
                 </View>
                 <Text style={styles.bienNameText} numberOfLines={1}>
-                  {bien.nombre || bien.subcategoria || bien.categoria || 'BIEN PATRIMONIAL'}
+                  {getEtiquetaComponenteLabel(bien)}
                 </Text>
                 <Text style={styles.bienOfficeText} numberOfLines={1}>
                   {bien.oficina?.nombre || 'Oficina no asignada'} (

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import type { Bien } from '../types';
+import { getEtiquetaComponenteLabel } from '../constants/categorias';
 import escudoMarconaUrl from '../assets/etiqueta/escudo-marcona.jpg';
 import logoOtiUrl from '../assets/etiqueta/logo-oti-isotipo.png';
 
@@ -302,12 +303,7 @@ export const EtiquetaPatrimonialCanvas: React.FC<EtiquetaPatrimonialCanvasProps>
       ctx.font = 'bold 18px Arial, Helvetica, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      let compText = `COMPONENTE: ${(
-        bien.nombre ||
-        bien.subcategoria ||
-        bien.categoria ||
-        'BIEN PATRIMONIAL'
-      ).toUpperCase()}`;
+      let compText = `COMPONENTE: ${getEtiquetaComponenteLabel(bien)}`;
       while (ctx.measureText(compText).width > 700 && compText.length > 15) {
         compText = compText.slice(0, -4) + '...';
       }

@@ -175,3 +175,19 @@ export function getBienDisplayName(
   if (cat) return cat;
   return fallback;
 }
+
+export function getEtiquetaComponenteLabel(
+  bien?: {
+    subcategoria?: string | null;
+    nombre?: string | null;
+    categoria?: string | null;
+  } | null
+): string {
+  const sub = (bien?.subcategoria || '').trim();
+  if (sub) return sub.toUpperCase();
+  const nombre = (bien?.nombre || '').trim();
+  if (nombre) return nombre.toUpperCase();
+  const cat = (bien?.categoria || '').trim();
+  if (cat) return cat.toUpperCase();
+  return 'BIEN PATRIMONIAL';
+}

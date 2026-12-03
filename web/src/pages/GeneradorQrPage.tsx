@@ -13,6 +13,7 @@ import exportService from '../utils/exportService';
 import apiClient from '../services/apiClient';
 import type { ApiResponse, Bien, LoteQrItem, SiguienteQrData, PaginationMeta } from '../types';
 import TablePagination from '../components/TablePagination';
+import { getEtiquetaComponenteLabel } from '../constants/categorias';
 
 interface CodeItem {
   codigo: string;
@@ -187,7 +188,7 @@ export const GeneradorQrPage: React.FC = () => {
         .filter((b) => selectedCatalogIds.includes(b.id))
         .map((b) => ({
           codigo: b.codigo_qr,
-          nombre: b.nombre || b.subcategoria || b.categoria || 'BIEN PATRIMONIAL',
+          nombre: getEtiquetaComponenteLabel(b),
           oficina: b.oficina?.sigla || 'MDM',
         }));
     }

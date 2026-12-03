@@ -4,6 +4,7 @@ import { Image } from 'expo-image';
 import Svg, { Path } from 'react-native-svg';
 import QRCode from 'qrcode';
 import type { Bien } from '../types';
+import { getEtiquetaComponenteLabel } from '../constants/categorias';
 
 interface EtiquetaTermicaCardProps {
   bien: Bien;
@@ -63,12 +64,7 @@ export const EtiquetaTermicaCard: React.FC<EtiquetaTermicaCardProps> = ({ bien }
     return styles.sideColumnText;
   };
 
-  let compText = (
-    bien.nombre ||
-    bien.subcategoria ||
-    bien.categoria ||
-    'BIEN PATRIMONIAL'
-  ).toUpperCase();
+  let compText = getEtiquetaComponenteLabel(bien);
   if (compText.length > 34) {
     compText = compText.slice(0, 31) + '...';
   }
@@ -129,8 +125,8 @@ export const EtiquetaTermicaCard: React.FC<EtiquetaTermicaCardProps> = ({ bien }
 
       {/* 3. Cápsula de Componente */}
       <View style={styles.capsuleBox}>
-        <Text style={styles.capsuleText} numberOfLines={1}>
-          COMPONENTE: {compText}
+        <Text style={styles.capsuleText} numberOfLines={1} ellipsizeMode="tail">
+          {`COMPONENTE: ${compText}`}
         </Text>
       </View>
 
@@ -253,19 +249,25 @@ const styles = StyleSheet.create({
     color: '#000000',
   },
   capsuleBox: {
-    height: 20,
+    width: '100%',
+    minHeight: 20,
     borderWidth: 1.2,
     borderColor: '#000000',
     borderRadius: 5,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 6,
+    paddingVertical: 1,
   },
   capsuleText: {
+    width: '100%',
+    flexShrink: 1,
     color: '#000000',
     fontSize: 8.5,
     fontWeight: '800',
     letterSpacing: 0.1,
+    textAlign: 'center',
+    includeFontPadding: false,
   },
   codeRow: {
     height: 24,

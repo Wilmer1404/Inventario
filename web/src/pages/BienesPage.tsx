@@ -38,6 +38,7 @@ import {
   extractAlmacenamientoSpecs,
   formatEspecificacionesCpu,
   getBienDisplayName,
+  getEtiquetaComponenteLabel,
 } from '../constants/categorias';
 
 export const BienesPage: React.FC = () => {
@@ -381,7 +382,7 @@ export const BienesPage: React.FC = () => {
       state: {
         initialBienes: selectedBienes.map((b) => ({
           codigo: b.codigo_qr,
-          nombre: getBienDisplayName(b),
+          nombre: getEtiquetaComponenteLabel(b),
           oficina: b.oficina?.sigla,
         })),
       },
