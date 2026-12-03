@@ -24,6 +24,7 @@ import {
   Camera,
   X,
   Printer,
+  Cpu,
 } from 'lucide-react-native';
 import apiClient from '../../src/services/apiClient';
 import { compressMobileImage, uploadBienFoto } from '../../src/utils/imageCompressor';
@@ -32,7 +33,7 @@ import { Bien, BienVinculadoResumen, CampanaInventario } from '../../src/types';
 import { MARCONA_COLORS } from '../../src/theme/styles';
 import { dataCache, CACHE_KEYS } from '../../src/store/dataCache';
 import { EtiquetaTermicaModal } from '../../src/components/EtiquetaTermicaModal';
-import { formatCategoria } from '../../src/constants/categorias';
+import { formatCategoria, formatEspecificacionesCpu } from '../../src/constants/categorias';
 
 export default function FichaBienScreen() {
   const { qr } = useLocalSearchParams<{ qr: string }>();
@@ -458,6 +459,40 @@ export default function FichaBienScreen() {
               </Text>
             </View>
           </View>
+
+          {formatEspecificacionesCpu(bien.especificaciones) && (
+            <View style={styles.cpuSpecsBox}>
+              <View style={styles.cpuSpecsHeader}>
+                <Cpu size={14} color={MARCONA_COLORS.blue} />
+                <Text style={styles.cpuSpecsHeaderTitle}>Especificaciones</Text>
+              </View>
+              <View style={styles.cpuSpecsRow}>
+                <View style={styles.cpuSpecsCol}>
+                  <Text style={styles.cpuSpecsLabel}>Procesador</Text>
+                  <Text style={styles.cpuSpecsValue}>
+                    {bien.especificaciones?.procesador || '—'}
+                  </Text>
+                </View>
+                <View style={styles.cpuSpecsCol}>
+                  <Text style={styles.cpuSpecsLabel}>Memoria RAM</Text>
+                  <Text style={styles.cpuSpecsValue}>
+                    {bien.especificaciones?.memoria_ram || '—'}
+                  </Text>
+                </View>
+                <View style={styles.cpuSpecsCol}>
+                  <Text style={styles.cpuSpecsLabel}>Almacenamiento</Text>
+                  <Text style={styles.cpuSpecsValue}>
+                    {[
+                      bien.especificaciones?.tipo_almacenamiento,
+                      bien.especificaciones?.capacidad_almacenamiento,
+                    ]
+                      .filter(Boolean)
+                      .join(' ') || '—'}
+                  </Text>
+                </View>
+              </View>
+            </View>
+          )}
 
           <View style={styles.divider} />
 
@@ -1154,5 +1189,45 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: MARCONA_COLORS.slate700,
+  },
+  cpuSpecsBox: {
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 6,
+    marginBottom: 4,
+  },
+  cpuSpecsHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+  },
+  cpuSpecsHeaderTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: '#1E3A8A',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  cpuSpecsRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  cpuSpecsCol: {
+    flex: 1,
+  },
+  cpuSpecsLabel: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: '#2563EB',
+    marginBottom: 2,
+  },
+  cpuSpecsValue: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: MARCONA_COLORS.slate900,
   },
 });

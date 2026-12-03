@@ -1604,6 +1604,42 @@ class ApiV1Test extends TestCase
             'codigo_patrimonial' => null,
         ]);
     }
+
+    public function test_store_bien_cpu_con_especificaciones_tecnicas(): void
+    {
+        $user = User::where('dni', '10000001')->first();
+        $oficina = Oficina::first();
+
+        $specs = [
+            'procesador' => 'i7',
+            'memoria_ram' => '16GB',
+            'tipo_almacenamiento' => 'SSD',
+            'capacidad_almacenamiento' => '500GB',
+        ];
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/v1/bienes', [
+                'nombre' => 'CPU Workstation Oficina OTI',
+                'categoria' => 'HARDWARE DE CÓMPUTO',
+                'subcategoria' => 'CPU',
+                'oficina_id' => $oficina->id,
+                'especificaciones' => $specs,
+            ]);
+
+        $response->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.categoria', 'HARDWARE DE CÓMPUTO')
+            ->assertJsonPath('data.subcategoria', 'CPU')
+            ->assertJsonPath('data.especificaciones.procesador', 'i7')
+            ->assertJsonPath('data.especificaciones.memoria_ram', '16GB')
+            ->assertJsonPath('data.especificaciones.tipo_almacenamiento', 'SSD')
+            ->assertJsonPath('data.especificaciones.capacidad_almacenamiento', '500GB');
+
+        $bienId = $response->json('data.id');
+        $bienDb = Bien::find($bienId);
+        $this->assertNotNull($bienDb);
+        $this->assertEquals($specs, $bienDb->especificaciones);
+    }
 }
 
 

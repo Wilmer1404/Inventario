@@ -20,6 +20,7 @@ class Bien extends Model
         'nombre',
         'categoria',
         'subcategoria',
+        'especificaciones',
         'marca',
         'modelo',
         'numero_serie',
@@ -38,7 +39,42 @@ class Bien extends Model
     {
         return [
             'fecha_baja' => 'datetime',
+            'especificaciones' => 'array',
         ];
+    }
+
+    /**
+     * Limpia y normaliza el bloque JSON de especificaciones técnicas.
+     * Devuelve null si está vacío o todas sus claves carecen de valor.
+     */
+    public static function normalizeEspecificaciones(mixed $raw): ?array
+    {
+        if (! is_array($raw)) {
+            return null;
+        }
+
+        $allowedKeys = [
+            'procesador',
+            'memoria_ram',
+            'tipo_almacenamiento',
+            'capacidad_almacenamiento',
+        ];
+
+        $cleaned = [];
+        foreach ($allowedKeys as $key) {
+            if (! array_key_exists($key, $raw)) {
+                continue;
+            }
+            $value = $raw[$key];
+            if (is_string($value)) {
+                $trimmed = trim($value);
+                if ($trimmed !== '') {
+                    $cleaned[$key] = $trimmed;
+                }
+            }
+        }
+
+        return count($cleaned) > 0 ? $cleaned : null;
     }
 
     /**

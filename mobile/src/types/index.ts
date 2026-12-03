@@ -63,6 +63,13 @@ export interface UltimaVerificacion {
   observacion?: string | null;
 }
 
+export interface BienEspecificaciones {
+  procesador?: string | null;
+  memoria_ram?: string | null;
+  tipo_almacenamiento?: string | null;
+  capacidad_almacenamiento?: string | null;
+}
+
 export interface Bien {
   id: number;
   codigo_qr: string;
@@ -71,6 +78,7 @@ export interface Bien {
   nombre: string;
   categoria: string;
   subcategoria?: string | null;
+  especificaciones?: BienEspecificaciones | null;
   marca: string;
   modelo: string;
   numero_serie?: string | null;

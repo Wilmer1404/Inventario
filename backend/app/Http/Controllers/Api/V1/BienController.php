@@ -222,6 +222,7 @@ class BienController extends Controller
     public function store(StoreBienRequest $request): JsonResponse
     {
         $validated = $request->validated();
+        $validated['especificaciones'] = Bien::normalizeEspecificaciones($validated['especificaciones'] ?? null);
 
         $bien = DB::transaction(function () use ($validated) {
             $codigoQr = isset($validated['codigo_qr']) ? trim((string) $validated['codigo_qr']) : '';
@@ -302,6 +303,9 @@ class BienController extends Controller
             $sub = is_string($request->input('subcategoria')) ? trim($request->input('subcategoria')) : null;
             $normalize['subcategoria'] = ($sub === '' ? null : $sub);
         }
+        if ($request->has('especificaciones') && is_array($request->input('especificaciones'))) {
+            $normalize['especificaciones'] = Bien::normalizeEspecificaciones($request->input('especificaciones'));
+        }
         if ($normalize) {
             $request->merge($normalize);
         }
@@ -311,6 +315,11 @@ class BienController extends Controller
             'nombre' => ['sometimes', 'required', 'string', 'max:255'],
             'categoria' => ['sometimes', 'required', 'string', 'max:100'],
             'subcategoria' => ['nullable', 'string', 'max:100'],
+            'especificaciones' => ['nullable', 'array'],
+            'especificaciones.procesador' => ['nullable', 'string', 'max:50'],
+            'especificaciones.memoria_ram' => ['nullable', 'string', 'max:50'],
+            'especificaciones.tipo_almacenamiento' => ['nullable', 'string', 'max:50'],
+            'especificaciones.capacidad_almacenamiento' => ['nullable', 'string', 'max:50'],
             'marca' => ['nullable', 'string', 'max:120'],
             'modelo' => ['nullable', 'string', 'max:120'],
             'numero_serie' => ['nullable', 'string', 'max:100'],
@@ -320,6 +329,10 @@ class BienController extends Controller
             'foto_url' => ['nullable', 'string'],
             'observaciones' => ['nullable', 'string'],
         ]);
+
+        if (array_key_exists('especificaciones', $validated)) {
+            $validated['especificaciones'] = Bien::normalizeEspecificaciones($validated['especificaciones']);
+        }
 
         $bien->update($validated);
 

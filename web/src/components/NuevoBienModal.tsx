@@ -8,6 +8,7 @@ import {
   Printer,
   FileDown,
   RefreshCw,
+  Cpu,
 } from 'lucide-react';
 import apiClient from '../services/apiClient';
 import { compressImageFile } from '../utils/imageCompressor';
@@ -20,7 +21,15 @@ import {
   type ThermalCalibration,
 } from '../utils/thermalPrint';
 import { ThermalCalibrationPanel } from './ThermalCalibrationPanel';
-import { CATEGORIAS_PRINCIPALES, getSubcategorias } from '../constants/categorias';
+import {
+  CATEGORIAS_PRINCIPALES,
+  getSubcategorias,
+  CPU_PROCESADORES,
+  CPU_MEMORIAS_RAM,
+  CPU_TIPOS_ALMACENAMIENTO,
+  getCapacidadesAlmacenamiento,
+  isCpuSelection,
+} from '../constants/categorias';
 
 interface NuevoBienModalProps {
   isOpen: boolean;
@@ -39,11 +48,45 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
   const [nombre, setNombre] = useState('');
   const [categoria, setCategoria] = useState('');
   const [subcategoria, setSubcategoria] = useState('');
+  const [procesador, setProcesador] = useState('');
+  const [memoriaRam, setMemoriaRam] = useState('');
+  const [tipoAlmacenamiento, setTipoAlmacenamiento] = useState('');
+  const [capacidadAlmacenamiento, setCapacidadAlmacenamiento] = useState('');
+
   const subcategoriasActuales = useMemo(() => getSubcategorias(categoria), [categoria]);
+  const isCpu = useMemo(() => isCpuSelection(categoria, subcategoria), [categoria, subcategoria]);
+  const capacidadesActuales = useMemo(
+    () => getCapacidadesAlmacenamiento(tipoAlmacenamiento),
+    [tipoAlmacenamiento]
+  );
+
+  const clearCpuSpecs = () => {
+    setProcesador('');
+    setMemoriaRam('');
+    setTipoAlmacenamiento('');
+    setCapacidadAlmacenamiento('');
+  };
+
   const handleCategoriaChange = (cat: string) => {
     setCategoria(cat);
     const subs = getSubcategorias(cat);
-    setSubcategoria(subs.length === 1 ? subs[0] : '');
+    const nextSub = subs.length === 1 ? subs[0] : '';
+    setSubcategoria(nextSub);
+    if (!isCpuSelection(cat, nextSub)) {
+      clearCpuSpecs();
+    }
+  };
+
+  const handleSubcategoriaChange = (sub: string) => {
+    setSubcategoria(sub);
+    if (!isCpuSelection(categoria, sub)) {
+      clearCpuSpecs();
+    }
+  };
+
+  const handleTipoAlmacenamientoChange = (tipo: string) => {
+    setTipoAlmacenamiento(tipo);
+    setCapacidadAlmacenamiento('');
   };
   const [marca, setMarca] = useState('');
   const [modelo, setModelo] = useState('');
@@ -190,6 +233,7 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
     setCodigoQr('');
     setCategoria('');
     setSubcategoria('');
+    clearCpuSpecs();
     setNombre('');
     setMarca('');
     setModelo('');
@@ -223,6 +267,12 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
       setErrorMsg('Seleccione la Categoría Principal y la Subcategoría del bien.');
       return;
     }
+    if (isCpu && (!procesador || !memoriaRam || !tipoAlmacenamiento || !capacidadAlmacenamiento)) {
+      setErrorMsg(
+        'Complete las 4 Especificaciones Técnicas del CPU: Procesador, Memoria RAM, Tipo y Capacidad de Almacenamiento.'
+      );
+      return;
+    }
 
     try {
       setLoading(true);
@@ -233,6 +283,14 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
         nombre: nombre.trim(),
         categoria: categoria.trim(),
         subcategoria: subcategoria.trim() || null,
+        especificaciones: isCpu
+          ? {
+              procesador,
+              memoria_ram: memoriaRam,
+              tipo_almacenamiento: tipoAlmacenamiento,
+              capacidad_almacenamiento: capacidadAlmacenamiento,
+            }
+          : null,
         marca: marca.trim() || null,
         modelo: modelo.trim() || null,
         numero_serie: numeroSerie.trim() || null,
@@ -511,7 +569,7 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
                 ) : (
                   <select
                     value={subcategoria}
-                    onChange={(e) => setSubcategoria(e.target.value)}
+                    onChange={(e) => handleSubcategoriaChange(e.target.value)}
                     required
                     disabled={subcategoriasActuales.length === 0}
                     className="w-full px-3 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-red-500 focus:bg-white disabled:bg-slate-100 disabled:text-slate-400"
@@ -528,6 +586,117 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
                 )}
               </div>
             </div>
+
+            {/* Bloque condicional: Especificaciones Técnicas del CPU */}
+            {isCpu && (
+              <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-xl space-y-3">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center">
+                      <Cpu size={15} />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-bold text-blue-950">
+                        Especificaciones Técnicas del CPU
+                      </h4>
+                      <p className="text-[10px] text-blue-700">
+                        Hardware interno · Todos los campos son obligatorios para CPU
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-100 text-blue-700">
+                    CPU
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {/* Procesador */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Procesador <span className="text-red-600">*</span>
+                    </label>
+                    <select
+                      value={procesador}
+                      onChange={(e) => setProcesador(e.target.value)}
+                      required
+                      className="w-full px-3 py-2 text-xs bg-white border border-blue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="">Seleccione procesador...</option>
+                      {CPU_PROCESADORES.map((p) => (
+                        <option key={p} value={p}>
+                          Intel Core {p}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Memoria RAM */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Memoria RAM <span className="text-red-600">*</span>
+                    </label>
+                    <select
+                      value={memoriaRam}
+                      onChange={(e) => setMemoriaRam(e.target.value)}
+                      required
+                      className="w-full px-3 py-2 text-xs bg-white border border-blue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="">Seleccione memoria RAM...</option>
+                      {CPU_MEMORIAS_RAM.map((ram) => (
+                        <option key={ram} value={ram}>
+                          {ram}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Tipo de Almacenamiento */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Tipo de Almacenamiento <span className="text-red-600">*</span>
+                    </label>
+                    <select
+                      value={tipoAlmacenamiento}
+                      onChange={(e) => handleTipoAlmacenamientoChange(e.target.value)}
+                      required
+                      className="w-full px-3 py-2 text-xs bg-white border border-blue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      <option value="">Seleccione tipo (HDD / SSD)...</option>
+                      {CPU_TIPOS_ALMACENAMIENTO.map((tipo) => (
+                        <option key={tipo} value={tipo}>
+                          {tipo}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Capacidad de Almacenamiento (cascada según Tipo) */}
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Capacidad de Almacenamiento <span className="text-red-600">*</span>
+                    </label>
+                    <select
+                      value={capacidadAlmacenamiento}
+                      onChange={(e) => setCapacidadAlmacenamiento(e.target.value)}
+                      required
+                      disabled={!tipoAlmacenamiento}
+                      className="w-full px-3 py-2 text-xs bg-white border border-blue-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-400"
+                    >
+                      <option value="">
+                        {tipoAlmacenamiento
+                          ? `Seleccione capacidad (${tipoAlmacenamiento})...`
+                          : 'Primero seleccione HDD o SSD'}
+                      </option>
+                      {capacidadesActuales.map((cap) => (
+                        <option key={cap} value={cap}>
+                          {cap}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Marca */}

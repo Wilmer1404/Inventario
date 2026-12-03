@@ -23,6 +23,9 @@ class StoreBienRequest extends FormRequest
             $sub = is_string($this->input('subcategoria')) ? trim($this->input('subcategoria')) : null;
             $merge['subcategoria'] = ($sub === '' ? null : $sub);
         }
+        if ($this->has('especificaciones') && is_array($this->input('especificaciones'))) {
+            $merge['especificaciones'] = \App\Models\Bien::normalizeEspecificaciones($this->input('especificaciones'));
+        }
         if ($merge) {
             $this->merge($merge);
         }
@@ -37,6 +40,11 @@ class StoreBienRequest extends FormRequest
             'nombre' => ['required', 'string', 'max:255'],
             'categoria' => ['required', 'string', 'max:100'],
             'subcategoria' => ['nullable', 'string', 'max:100'],
+            'especificaciones' => ['nullable', 'array'],
+            'especificaciones.procesador' => ['nullable', 'string', 'max:50'],
+            'especificaciones.memoria_ram' => ['nullable', 'string', 'max:50'],
+            'especificaciones.tipo_almacenamiento' => ['nullable', 'string', 'max:50'],
+            'especificaciones.capacidad_almacenamiento' => ['nullable', 'string', 'max:50'],
             'marca' => ['nullable', 'string', 'max:120'],
             'modelo' => ['nullable', 'string', 'max:120'],
             'numero_serie' => ['nullable', 'string', 'max:100'],
