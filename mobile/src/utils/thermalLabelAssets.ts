@@ -93,7 +93,12 @@ export async function buildThermalLabelHtml(bien: Bien): Promise<string> {
     return 'font-size: 4.4pt; line-height: 1.15;';
   };
 
-  let compText = (bien.nombre || '').toUpperCase();
+  let compText = (
+    bien.nombre ||
+    bien.subcategoria ||
+    bien.categoria ||
+    'BIEN PATRIMONIAL'
+  ).toUpperCase();
   if (compText.length > 36) {
     compText = compText.slice(0, 33) + '...';
   }

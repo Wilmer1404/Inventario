@@ -18,6 +18,7 @@ class Bien extends Model
         'codigo_patrimonial',
         'tipo_gestion',
         'nombre',
+        'descripcion',
         'categoria',
         'subcategoria',
         'especificaciones',
@@ -44,8 +45,9 @@ class Bien extends Model
     }
 
     /**
-     * Limpia y normaliza el bloque JSON de especificaciones técnicas.
-     * Devuelve null si está vacío o todas sus claves carecen de valor.
+     * Limpia y normaliza el bloque JSON de especificaciones técnicas (CPU / Laptop).
+     * Soporta almacenamiento dual (HDD y SSD simultáneos) y compatibilidad retroactiva.
+     * Devuelve null si no queda ningún dato válido.
      */
     public static function normalizeEspecificaciones(mixed $raw): ?array
     {
@@ -53,15 +55,17 @@ class Bien extends Model
             return null;
         }
 
-        $allowedKeys = [
+        $stringKeys = [
             'procesador',
             'memoria_ram',
+            'capacidad_hdd',
+            'capacidad_ssd',
             'tipo_almacenamiento',
             'capacidad_almacenamiento',
         ];
 
         $cleaned = [];
-        foreach ($allowedKeys as $key) {
+        foreach ($stringKeys as $key) {
             if (! array_key_exists($key, $raw)) {
                 continue;
             }
@@ -72,6 +76,30 @@ class Bien extends Model
                     $cleaned[$key] = $trimmed;
                 }
             }
+        }
+
+        // Normalizar y deduplicar tipos_almacenamiento (HDD / SSD)
+        $tipos = [];
+        if (isset($raw['tipos_almacenamiento']) && is_array($raw['tipos_almacenamiento'])) {
+            foreach ($raw['tipos_almacenamiento'] as $tipo) {
+                if (is_string($tipo)) {
+                    $upper = strtoupper(trim($tipo));
+                    if (in_array($upper, ['HDD', 'SSD'], true) && ! in_array($upper, $tipos, true)) {
+                        $tipos[] = $upper;
+                    }
+                }
+            }
+        }
+
+        if (isset($cleaned['capacidad_hdd']) && ! in_array('HDD', $tipos, true)) {
+            $tipos[] = 'HDD';
+        }
+        if (isset($cleaned['capacidad_ssd']) && ! in_array('SSD', $tipos, true)) {
+            $tipos[] = 'SSD';
+        }
+
+        if (count($tipos) > 0) {
+            $cleaned['tipos_almacenamiento'] = $tipos;
         }
 
         return count($cleaned) > 0 ? $cleaned : null;

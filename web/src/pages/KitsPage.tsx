@@ -103,9 +103,9 @@ export const KitsPage: React.FC = () => {
     if (!s) return true;
     return (
       b.codigo_qr.toLowerCase().includes(s) ||
-      b.nombre.toLowerCase().includes(s) ||
-      b.marca.toLowerCase().includes(s) ||
-      b.categoria.toLowerCase().includes(s)
+      (b.nombre || '').toLowerCase().includes(s) ||
+      (b.marca || '').toLowerCase().includes(s) ||
+      (b.categoria || '').toLowerCase().includes(s)
     );
   });
 

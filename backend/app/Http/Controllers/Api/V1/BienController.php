@@ -57,6 +57,7 @@ class BienController extends Controller
                 $q->where('codigo_qr', 'like', "%{$search}%")
                   ->orWhere('numero_serie', 'like', "%{$search}%")
                   ->orWhere('nombre', 'like', "%{$search}%")
+                  ->orWhere('descripcion', 'like', "%{$search}%")
                   ->orWhere('marca', 'like', "%{$search}%")
                   ->orWhere('codigo_patrimonial', 'like', "%{$search}%")
                   ->orWhereHas('trabajador', function ($sub) use ($search) {
@@ -223,6 +224,8 @@ class BienController extends Controller
     {
         $validated = $request->validated();
         $validated['especificaciones'] = Bien::normalizeEspecificaciones($validated['especificaciones'] ?? null);
+        $validated['tipo_gestion'] = ! empty($validated['tipo_gestion']) ? $validated['tipo_gestion'] : 'ACTIVO_UNICO';
+        $validated['estado_conservacion'] = ! empty($validated['estado_conservacion']) ? $validated['estado_conservacion'] : 'BUENO';
 
         $bien = DB::transaction(function () use ($validated) {
             $codigoQr = isset($validated['codigo_qr']) ? trim((string) $validated['codigo_qr']) : '';
@@ -230,11 +233,17 @@ class BienController extends Controller
             if ($codigoQr !== '') {
                 $validated['codigo_qr'] = strtoupper($codigoQr);
             } else {
-                $oficina = Oficina::findOrFail($validated['oficina_id']);
+                $sigla = 'MDM';
+                if (! empty($validated['oficina_id'])) {
+                    $oficina = Oficina::find($validated['oficina_id']);
+                    if ($oficina) {
+                        $siglaLimpia = preg_replace('/[^A-Za-z0-9]/', '', (string) $oficina->sigla);
+                        if (! empty($siglaLimpia)) {
+                            $sigla = strtoupper($siglaLimpia);
+                        }
+                    }
+                }
 
-                // Sanitizar sigla alfanumérica en mayúsculas sin espacios
-                $siglaLimpia = preg_replace('/[^A-Za-z0-9]/', '', (string) $oficina->sigla);
-                $sigla = ! empty($siglaLimpia) ? strtoupper($siglaLimpia) : 'MDM';
                 $anio = now()->format('Y');
                 $prefix = "{$sigla}-{$anio}-";
 
@@ -296,12 +305,28 @@ class BienController extends Controller
     public function update(Request $request, Bien $bien): JsonResponse
     {
         $normalize = [];
-        if ($request->has('categoria') && is_string($request->input('categoria'))) {
-            $normalize['categoria'] = trim($request->input('categoria'));
+        $trimNullableFields = [
+            'codigo_patrimonial',
+            'nombre',
+            'descripcion',
+            'categoria',
+            'subcategoria',
+            'marca',
+            'modelo',
+            'numero_serie',
+            'observaciones',
+            'estado_conservacion',
+        ];
+        foreach ($trimNullableFields as $field) {
+            if ($request->has($field) && is_string($request->input($field))) {
+                $trimmed = trim($request->input($field));
+                $normalize[$field] = ($trimmed === '' ? null : $trimmed);
+            }
         }
-        if ($request->has('subcategoria')) {
-            $sub = is_string($request->input('subcategoria')) ? trim($request->input('subcategoria')) : null;
-            $normalize['subcategoria'] = ($sub === '' ? null : $sub);
+        foreach (['oficina_id', 'trabajador_id'] as $idField) {
+            if ($request->has($idField) && $request->input($idField) === '') {
+                $normalize[$idField] = null;
+            }
         }
         if ($request->has('especificaciones') && is_array($request->input('especificaciones'))) {
             $normalize['especificaciones'] = Bien::normalizeEspecificaciones($request->input('especificaciones'));
@@ -312,23 +337,32 @@ class BienController extends Controller
 
         $validated = $request->validate([
             'codigo_patrimonial' => ['nullable', 'string', 'max:50'],
-            'nombre' => ['sometimes', 'required', 'string', 'max:255'],
-            'categoria' => ['sometimes', 'required', 'string', 'max:100'],
+            'nombre' => ['nullable', 'string', 'max:255'],
+            'descripcion' => ['nullable', 'string', 'max:2000'],
+            'categoria' => ['nullable', 'string', 'max:100'],
             'subcategoria' => ['nullable', 'string', 'max:100'],
             'especificaciones' => ['nullable', 'array'],
             'especificaciones.procesador' => ['nullable', 'string', 'max:50'],
             'especificaciones.memoria_ram' => ['nullable', 'string', 'max:50'],
+            'especificaciones.tipos_almacenamiento' => ['nullable', 'array'],
+            'especificaciones.tipos_almacenamiento.*' => ['string', 'in:HDD,SSD'],
+            'especificaciones.capacidad_hdd' => ['nullable', 'string', 'max:50'],
+            'especificaciones.capacidad_ssd' => ['nullable', 'string', 'max:50'],
             'especificaciones.tipo_almacenamiento' => ['nullable', 'string', 'max:50'],
             'especificaciones.capacidad_almacenamiento' => ['nullable', 'string', 'max:50'],
             'marca' => ['nullable', 'string', 'max:120'],
             'modelo' => ['nullable', 'string', 'max:120'],
             'numero_serie' => ['nullable', 'string', 'max:100'],
             'estado_conservacion' => ['nullable', 'in:BUENO,REGULAR,MALO,EN_REPARACION,BAJA'],
-            'oficina_id' => ['sometimes', 'required', 'exists:oficinas,id'],
+            'oficina_id' => ['nullable', 'exists:oficinas,id'],
             'trabajador_id' => ['nullable', 'exists:trabajadores,id'],
             'foto_url' => ['nullable', 'string'],
             'observaciones' => ['nullable', 'string'],
         ]);
+
+        if (array_key_exists('estado_conservacion', $validated) && empty($validated['estado_conservacion'])) {
+            $validated['estado_conservacion'] = $bien->estado_conservacion ?: 'BUENO';
+        }
 
         if (array_key_exists('especificaciones', $validated)) {
             $validated['especificaciones'] = Bien::normalizeEspecificaciones($validated['especificaciones']);

@@ -33,10 +33,11 @@ import {
   formatCategoria,
   CPU_PROCESADORES,
   CPU_MEMORIAS_RAM,
-  CPU_TIPOS_ALMACENAMIENTO,
-  getCapacidadesAlmacenamiento,
-  isCpuSelection,
+  CPU_ALMACENAMIENTO_CATALOGO,
+  isComputoSpecSelection,
+  extractAlmacenamientoSpecs,
   formatEspecificacionesCpu,
+  getBienDisplayName,
 } from '../constants/categorias';
 
 export const BienesPage: React.FC = () => {
@@ -104,6 +105,12 @@ export const BienesPage: React.FC = () => {
 
   const handleEditGerenciaChange = (nuevaGerencia: string) => {
     setEditGerencia(nuevaGerencia);
+    if (!nuevaGerencia) {
+      if (editModalBien) {
+        setEditModalBien({ ...editModalBien, oficina_id: null });
+      }
+      return;
+    }
     const subs = gerenciasMap.get(nuevaGerencia) || [];
     if (subs.length === 1) {
       if (editModalBien) {
@@ -374,7 +381,7 @@ export const BienesPage: React.FC = () => {
       state: {
         initialBienes: selectedBienes.map((b) => ({
           codigo: b.codigo_qr,
-          nombre: b.nombre,
+          nombre: getBienDisplayName(b),
           oficina: b.oficina?.sigla,
         })),
       },
@@ -382,7 +389,7 @@ export const BienesPage: React.FC = () => {
   };
 
   // Ícono de categoría
-  const renderCategoryIcon = (cat: string) => {
+  const renderCategoryIcon = (cat?: string | null) => {
     const lower = (cat || '').toLowerCase();
     if (lower.includes('laptop') || lower.includes('cómputo') || lower.includes('computo')) {
       return <Laptop size={16} className="text-blue-600" />;
@@ -680,8 +687,11 @@ export const BienesPage: React.FC = () => {
                           </div>
                           <div className="min-w-0 max-w-xs">
                             <div className="flex items-center gap-2">
-                              <p className="font-bold text-slate-800 truncate" title={bien.nombre}>
-                                {bien.nombre}
+                              <p
+                                className="font-bold text-slate-800 truncate"
+                                title={getBienDisplayName(bien)}
+                              >
+                                {getBienDisplayName(bien)}
                               </p>
                               {isBaja && (
                                 <span className="shrink-0 inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-black bg-red-100 text-red-700 border border-red-300">
@@ -690,8 +700,18 @@ export const BienesPage: React.FC = () => {
                               )}
                             </div>
                             <p className="text-[11px] text-slate-500 truncate">
-                              {bien.marca} · {formatCategoria(bien.categoria, bien.subcategoria)}
+                              {[bien.marca, formatCategoria(bien.categoria, bien.subcategoria)]
+                                .filter(Boolean)
+                                .join(' · ')}
                             </p>
+                            {bien.descripcion && (
+                              <p
+                                className="text-[10.5px] text-slate-500 mt-0.5 truncate"
+                                title={bien.descripcion}
+                              >
+                                {bien.descripcion}
+                              </p>
+                            )}
                             {(() => {
                               const cpuSummary = formatEspecificacionesCpu(bien.especificaciones);
                               if (!cpuSummary) return null;
@@ -890,7 +910,7 @@ export const BienesPage: React.FC = () => {
                 <div className="relative group rounded-xl overflow-hidden bg-slate-100 border border-slate-200 h-48 flex items-center justify-center">
                   <img
                     src={detailModalBien.foto_url}
-                    alt={detailModalBien.nombre}
+                    alt={getBienDisplayName(detailModalBien)}
                     className="w-full h-full object-cover"
                     loading="lazy"
                   />
@@ -961,15 +981,26 @@ export const BienesPage: React.FC = () => {
               )}
 
               <div>
-                <p className="text-[11px] text-slate-400 font-bold uppercase">Descripción</p>
-                <p className="text-sm font-bold text-slate-900 mt-0.5">{detailModalBien.nombre}</p>
+                <p className="text-[11px] text-slate-400 font-bold uppercase">Nombre del Bien</p>
+                <p className="text-sm font-bold text-slate-900 mt-0.5">
+                  {getBienDisplayName(detailModalBien)}
+                </p>
               </div>
+
+              {detailModalBien.descripcion && (
+                <div className="p-3 rounded-lg bg-slate-50 border border-slate-200/80">
+                  <p className="text-[11px] text-slate-400 font-bold uppercase">Descripción</p>
+                  <p className="text-slate-700 mt-1 whitespace-pre-line">
+                    {detailModalBien.descripcion}
+                  </p>
+                </div>
+              )}
 
               <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-lg border border-slate-100">
                 <div>
                   <span className="text-slate-400">Marca / Modelo:</span>
                   <p className="font-semibold text-slate-800">
-                    {detailModalBien.marca} {detailModalBien.modelo}
+                    {[detailModalBien.marca, detailModalBien.modelo].filter(Boolean).join(' ') || '—'}
                   </p>
                 </div>
                 <div>
@@ -1008,12 +1039,19 @@ export const BienesPage: React.FC = () => {
                 const cpuSummary = formatEspecificacionesCpu(detailModalBien.especificaciones);
                 if (!cpuSummary) return null;
                 const specs = detailModalBien.especificaciones;
+                const { hasHdd, capacidadHdd, hasSsd, capacidadSsd } =
+                  extractAlmacenamientoSpecs(specs);
+                const storageParts: string[] = [];
+                if (hasSsd) storageParts.push(capacidadSsd ? `SSD ${capacidadSsd}` : 'SSD');
+                if (hasHdd) storageParts.push(capacidadHdd ? `HDD ${capacidadHdd}` : 'HDD');
+                const storageLabel = storageParts.join(' + ') || '—';
+
                 return (
                   <div className="p-3 rounded-lg bg-blue-50/70 border border-blue-200 space-y-2">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
                       <p className="text-[11px] text-blue-900 font-bold uppercase flex items-center gap-1.5">
                         <Cpu size={13} className="text-blue-700" />
-                        <span>Especificaciones Técnicas (CPU)</span>
+                        <span>Especificaciones Técnicas (CPU / Laptop)</span>
                       </p>
                       <span className="text-[10px] font-semibold text-blue-700 bg-white px-2 py-0.5 rounded border border-blue-200">
                         {cpuSummary}
@@ -1030,11 +1068,7 @@ export const BienesPage: React.FC = () => {
                       </div>
                       <div>
                         <span className="text-blue-600/80 block text-[10px]">Almacenamiento</span>
-                        <span className="font-bold text-slate-800">
-                          {[specs?.tipo_almacenamiento, specs?.capacidad_almacenamiento]
-                            .filter(Boolean)
-                            .join(' ') || '—'}
-                        </span>
+                        <span className="font-bold text-slate-800">{storageLabel}</span>
                       </div>
                     </div>
                   </div>
@@ -1089,42 +1123,49 @@ export const BienesPage: React.FC = () => {
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                const editIsCpu = isCpuSelection(
+                const editIsComputo = isComputoSpecSelection(
                   editModalBien.categoria,
                   editModalBien.subcategoria
                 );
                 const editSpecs = editModalBien.especificaciones;
-                if (
-                  editIsCpu &&
-                  (!editSpecs?.procesador ||
-                    !editSpecs?.memoria_ram ||
-                    !editSpecs?.tipo_almacenamiento ||
-                    !editSpecs?.capacidad_almacenamiento)
-                ) {
-                  alert(
-                    'Complete las 4 Especificaciones Técnicas del CPU: Procesador, Memoria RAM, Tipo y Capacidad de Almacenamiento.'
+                const { hasHdd, capacidadHdd, hasSsd, capacidadSsd } =
+                  extractAlmacenamientoSpecs(editSpecs);
+                const tiposAlmacenamiento: ('HDD' | 'SSD')[] = [];
+                if (hasHdd) tiposAlmacenamiento.push('HDD');
+                if (hasSsd) tiposAlmacenamiento.push('SSD');
+
+                const hasSpecsData =
+                  editIsComputo &&
+                  Boolean(
+                    editSpecs?.procesador ||
+                      editSpecs?.memoria_ram ||
+                      tiposAlmacenamiento.length > 0 ||
+                      capacidadHdd ||
+                      capacidadSsd
                   );
-                  return;
-                }
+
                 try {
                   const res = await apiClient.put(`/bienes/${editModalBien.id}`, {
-                    nombre: editModalBien.nombre,
-                    categoria: editModalBien.categoria,
+                    nombre: editModalBien.nombre?.trim() || null,
+                    descripcion: editModalBien.descripcion?.trim() || null,
+                    categoria: editModalBien.categoria?.trim() || null,
                     subcategoria: editModalBien.subcategoria || null,
-                    especificaciones: editIsCpu
+                    especificaciones: hasSpecsData
                       ? {
                           procesador: editSpecs?.procesador || null,
                           memoria_ram: editSpecs?.memoria_ram || null,
-                          tipo_almacenamiento: editSpecs?.tipo_almacenamiento || null,
-                          capacidad_almacenamiento: editSpecs?.capacidad_almacenamiento || null,
+                          tipos_almacenamiento:
+                            tiposAlmacenamiento.length > 0 ? tiposAlmacenamiento : null,
+                          capacidad_hdd: hasHdd ? capacidadHdd || null : null,
+                          capacidad_ssd: hasSsd ? capacidadSsd || null : null,
                         }
                       : null,
                     marca: editModalBien.marca?.trim() || null,
                     modelo: editModalBien.modelo?.trim() || null,
-                    numero_serie: editModalBien.numero_serie,
+                    numero_serie: editModalBien.numero_serie?.trim() || null,
                     estado_conservacion: editModalBien.estado_conservacion,
-                    oficina_id: editModalBien.oficina_id,
-                    observaciones: editModalBien.observaciones,
+                    oficina_id: editModalBien.oficina_id || null,
+                    observaciones: editModalBien.observaciones?.trim() || null,
                   });
                   if (res.data.success) {
                     if (editPhotoFile) {
@@ -1150,21 +1191,39 @@ export const BienesPage: React.FC = () => {
               className="space-y-3 text-xs"
             >
               <div>
-                <label className="block text-slate-600 font-semibold mb-1">Nombre / Descripción</label>
+                <label className="block text-slate-600 font-semibold mb-1">
+                  Nombre del Bien <span className="text-slate-400 font-normal">(Opcional)</span>
+                </label>
                 <input
                   type="text"
-                  value={editModalBien.nombre}
+                  value={editModalBien.nombre || ''}
                   onChange={(e) =>
                     setEditModalBien({ ...editModalBien, nombre: e.target.value })
                   }
-                  required
                   className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">
+                  Descripción <span className="text-slate-400 font-normal">(Opcional)</span>
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="Ej. Pantalla de 24 pulgadas, color negro, incluye cargador o cables..."
+                  value={editModalBien.descripcion || ''}
+                  onChange={(e) =>
+                    setEditModalBien({ ...editModalBien, descripcion: e.target.value })
+                  }
+                  className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white resize-none"
                 />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-slate-600 font-semibold mb-1">Categoría Principal</label>
+                  <label className="block text-slate-600 font-semibold mb-1">
+                    Categoría Principal <span className="text-slate-400 font-normal">(Opcional)</span>
+                  </label>
                   <select
                     value={editModalBien.categoria || ''}
                     onChange={(e) => {
@@ -1173,17 +1232,16 @@ export const BienesPage: React.FC = () => {
                       const nextSub = subs.length === 1 ? subs[0] : null;
                       setEditModalBien({
                         ...editModalBien,
-                        categoria: cat,
+                        categoria: cat || null,
                         subcategoria: nextSub,
-                        especificaciones: isCpuSelection(cat, nextSub)
+                        especificaciones: isComputoSpecSelection(cat, nextSub)
                           ? editModalBien.especificaciones || {}
                           : null,
                       });
                     }}
-                    required
                     className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white"
                   >
-                    <option value="">Seleccione categoría...</option>
+                    <option value="">Sin especificar</option>
                     {editModalBien.categoria &&
                       !CATEGORIAS_PRINCIPALES.includes(editModalBien.categoria) && (
                         <option value={editModalBien.categoria}>
@@ -1198,7 +1256,9 @@ export const BienesPage: React.FC = () => {
                   </select>
                 </div>
                 <div>
-                  <label className="block text-slate-600 font-semibold mb-1">Subcategoría</label>
+                  <label className="block text-slate-600 font-semibold mb-1">
+                    Subcategoría <span className="text-slate-400 font-normal">(Opcional)</span>
+                  </label>
                   {(() => {
                     const subs = getSubcategorias(editModalBien.categoria);
                     const current = editModalBien.subcategoria || '';
@@ -1211,7 +1271,10 @@ export const BienesPage: React.FC = () => {
                           setEditModalBien({
                             ...editModalBien,
                             subcategoria: nextSub,
-                            especificaciones: isCpuSelection(editModalBien.categoria, nextSub)
+                            especificaciones: isComputoSpecSelection(
+                              editModalBien.categoria,
+                              nextSub
+                            )
                               ? editModalBien.especificaciones || {}
                               : null,
                           });
@@ -1219,7 +1282,7 @@ export const BienesPage: React.FC = () => {
                         disabled={subs.length === 0 && !legacy}
                         className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white disabled:bg-slate-100 disabled:text-slate-400"
                       >
-                        <option value="">Seleccione subcategoría...</option>
+                        <option value="">Sin especificar</option>
                         {legacy && <option value={current}>{current} (heredada)</option>}
                         {subs.map((s) => (
                           <option key={s} value={s}>
@@ -1232,42 +1295,76 @@ export const BienesPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Bloque condicional: Especificaciones Técnicas del CPU (Edición) */}
-              {isCpuSelection(editModalBien.categoria, editModalBien.subcategoria) && (() => {
+              {/* Bloque condicional: Especificaciones Técnicas (CPU / Laptop) */}
+              {isComputoSpecSelection(editModalBien.categoria, editModalBien.subcategoria) && (() => {
                 const specs = editModalBien.especificaciones || {};
                 const curProc = specs.procesador || '';
                 const curRam = specs.memoria_ram || '';
-                const curTipo = specs.tipo_almacenamiento || '';
-                const curCap = specs.capacidad_almacenamiento || '';
-                const caps = getCapacidadesAlmacenamiento(curTipo);
-                const legacyProc = curProc && !(CPU_PROCESADORES as readonly string[]).includes(curProc);
-                const legacyRam = curRam && !(CPU_MEMORIAS_RAM as readonly string[]).includes(curRam);
-                const legacyTipo = curTipo && !(CPU_TIPOS_ALMACENAMIENTO as readonly string[]).includes(curTipo);
-                const legacyCap = curCap && !caps.includes(curCap);
+                const { hasHdd, capacidadHdd, hasSsd, capacidadSsd } =
+                  extractAlmacenamientoSpecs(specs);
+                const legacyProc =
+                  curProc && !(CPU_PROCESADORES as readonly string[]).includes(curProc);
+                const legacyRam =
+                  curRam && !(CPU_MEMORIAS_RAM as readonly string[]).includes(curRam);
+                const legacyHddCap =
+                  capacidadHdd &&
+                  !CPU_ALMACENAMIENTO_CATALOGO.HDD.includes(capacidadHdd);
+                const legacySsdCap =
+                  capacidadSsd &&
+                  !CPU_ALMACENAMIENTO_CATALOGO.SSD.includes(capacidadSsd);
+
+                const updateEditSpecs = (next: {
+                  procesador?: string | null;
+                  memoria_ram?: string | null;
+                  hasHdd?: boolean;
+                  capacidadHdd?: string;
+                  hasSsd?: boolean;
+                  capacidadSsd?: string;
+                }) => {
+                  const nextHasHdd = next.hasHdd ?? hasHdd;
+                  const nextHasSsd = next.hasSsd ?? hasSsd;
+                  const nextCapHdd = nextHasHdd ? (next.capacidadHdd ?? capacidadHdd) : '';
+                  const nextCapSsd = nextHasSsd ? (next.capacidadSsd ?? capacidadSsd) : '';
+                  const nextTipos: ('HDD' | 'SSD')[] = [];
+                  if (nextHasHdd) nextTipos.push('HDD');
+                  if (nextHasSsd) nextTipos.push('SSD');
+
+                  setEditModalBien({
+                    ...editModalBien,
+                    especificaciones: {
+                      procesador:
+                        next.procesador !== undefined ? next.procesador : curProc || null,
+                      memoria_ram:
+                        next.memoria_ram !== undefined ? next.memoria_ram : curRam || null,
+                      tipos_almacenamiento: nextTipos.length > 0 ? nextTipos : null,
+                      capacidad_hdd: nextCapHdd || null,
+                      capacidad_ssd: nextCapSsd || null,
+                    },
+                  });
+                };
 
                 return (
                   <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-xl space-y-2.5">
-                    <div className="flex items-center gap-1.5 text-blue-950 font-bold text-xs">
-                      <Cpu size={14} className="text-blue-700" />
-                      <span>Especificaciones Técnicas del CPU</span>
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5 text-blue-950 font-bold text-xs">
+                        <Cpu size={14} className="text-blue-700" />
+                        <span>Especificaciones Técnicas (CPU / Laptop)</span>
+                      </div>
+                      <span className="text-[10px] text-blue-600 font-medium">Opcionales</span>
                     </div>
                     <div className="grid grid-cols-2 gap-2.5">
                       <div>
                         <label className="block text-slate-600 font-semibold mb-1">
-                          Procesador <span className="text-red-600">*</span>
+                          Procesador
                         </label>
                         <select
                           value={curProc}
                           onChange={(e) =>
-                            setEditModalBien({
-                              ...editModalBien,
-                              especificaciones: { ...specs, procesador: e.target.value },
-                            })
+                            updateEditSpecs({ procesador: e.target.value || null })
                           }
-                          required
                           className="w-full px-2.5 py-1.5 border border-blue-200 rounded-lg bg-white"
                         >
-                          <option value="">Seleccione...</option>
+                          <option value="">Sin especificar</option>
                           {legacyProc && <option value={curProc}>{curProc} (heredado)</option>}
                           {CPU_PROCESADORES.map((p) => (
                             <option key={p} value={p}>
@@ -1279,20 +1376,16 @@ export const BienesPage: React.FC = () => {
 
                       <div>
                         <label className="block text-slate-600 font-semibold mb-1">
-                          Memoria RAM <span className="text-red-600">*</span>
+                          Memoria RAM
                         </label>
                         <select
                           value={curRam}
                           onChange={(e) =>
-                            setEditModalBien({
-                              ...editModalBien,
-                              especificaciones: { ...specs, memoria_ram: e.target.value },
-                            })
+                            updateEditSpecs({ memoria_ram: e.target.value || null })
                           }
-                          required
                           className="w-full px-2.5 py-1.5 border border-blue-200 rounded-lg bg-white"
                         >
-                          <option value="">Seleccione...</option>
+                          <option value="">Sin especificar</option>
                           {legacyRam && <option value={curRam}>{curRam} (heredado)</option>}
                           {CPU_MEMORIAS_RAM.map((r) => (
                             <option key={r} value={r}>
@@ -1301,66 +1394,97 @@ export const BienesPage: React.FC = () => {
                           ))}
                         </select>
                       </div>
+                    </div>
 
-                      <div>
-                        <label className="block text-slate-600 font-semibold mb-1">
-                          Tipo de Almacenamiento <span className="text-red-600">*</span>
+                    {/* Almacenamiento Dual (HDD / SSD) */}
+                    <div className="pt-2 border-t border-blue-200/70 space-y-2">
+                      <div className="flex items-center justify-between flex-wrap gap-2">
+                        <label className="text-slate-600 font-semibold">
+                          Almacenamiento (uno o ambos)
                         </label>
-                        <select
-                          value={curTipo}
-                          onChange={(e) =>
-                            setEditModalBien({
-                              ...editModalBien,
-                              especificaciones: {
-                                ...specs,
-                                tipo_almacenamiento: e.target.value,
-                                capacidad_almacenamiento: '',
-                              },
-                            })
-                          }
-                          required
-                          className="w-full px-2.5 py-1.5 border border-blue-200 rounded-lg bg-white"
-                        >
-                          <option value="">Seleccione...</option>
-                          {legacyTipo && <option value={curTipo}>{curTipo} (heredado)</option>}
-                          {CPU_TIPOS_ALMACENAMIENTO.map((t) => (
-                            <option key={t} value={t}>
-                              {t}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => updateEditSpecs({ hasHdd: !hasHdd })}
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-bold border transition-colors ${
+                              hasHdd
+                                ? 'bg-blue-700 text-white border-blue-700'
+                                : 'bg-white text-slate-600 border-blue-200 hover:bg-blue-50'
+                            }`}
+                          >
+                            {hasHdd ? '✓ HDD' : '+ HDD'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => updateEditSpecs({ hasSsd: !hasSsd })}
+                            className={`px-2.5 py-1 rounded-md text-[11px] font-bold border transition-colors ${
+                              hasSsd
+                                ? 'bg-blue-700 text-white border-blue-700'
+                                : 'bg-white text-slate-600 border-blue-200 hover:bg-blue-50'
+                            }`}
+                          >
+                            {hasSsd ? '✓ SSD' : '+ SSD'}
+                          </button>
+                        </div>
                       </div>
 
-                      <div>
-                        <label className="block text-slate-600 font-semibold mb-1">
-                          Capacidad <span className="text-red-600">*</span>
-                        </label>
-                        <select
-                          value={curCap}
-                          onChange={(e) =>
-                            setEditModalBien({
-                              ...editModalBien,
-                              especificaciones: {
-                                ...specs,
-                                capacidad_almacenamiento: e.target.value,
-                              },
-                            })
-                          }
-                          required
-                          disabled={!curTipo && !legacyCap}
-                          className="w-full px-2.5 py-1.5 border border-blue-200 rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-400"
-                        >
-                          <option value="">
-                            {curTipo ? `Capacidad (${curTipo})...` : 'Primero HDD o SSD'}
-                          </option>
-                          {legacyCap && <option value={curCap}>{curCap} (heredado)</option>}
-                          {caps.map((cap) => (
-                            <option key={cap} value={cap}>
-                              {cap}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                      {(hasHdd || hasSsd) && (
+                        <div className="grid grid-cols-2 gap-2.5">
+                          {hasHdd && (
+                            <div>
+                              <label className="block text-slate-600 font-semibold mb-1">
+                                Capacidad HDD
+                              </label>
+                              <select
+                                value={capacidadHdd}
+                                onChange={(e) =>
+                                  updateEditSpecs({ capacidadHdd: e.target.value })
+                                }
+                                className="w-full px-2.5 py-1.5 border border-blue-200 rounded-lg bg-white"
+                              >
+                                <option value="">Sin especificar</option>
+                                {legacyHddCap && (
+                                  <option value={capacidadHdd}>
+                                    {capacidadHdd} (heredado)
+                                  </option>
+                                )}
+                                {CPU_ALMACENAMIENTO_CATALOGO.HDD.map((cap) => (
+                                  <option key={cap} value={cap}>
+                                    {cap}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+
+                          {hasSsd && (
+                            <div>
+                              <label className="block text-slate-600 font-semibold mb-1">
+                                Capacidad SSD
+                              </label>
+                              <select
+                                value={capacidadSsd}
+                                onChange={(e) =>
+                                  updateEditSpecs({ capacidadSsd: e.target.value })
+                                }
+                                className="w-full px-2.5 py-1.5 border border-blue-200 rounded-lg bg-white"
+                              >
+                                <option value="">Sin especificar</option>
+                                {legacySsdCap && (
+                                  <option value={capacidadSsd}>
+                                    {capacidadSsd} (heredado)
+                                  </option>
+                                )}
+                                {CPU_ALMACENAMIENTO_CATALOGO.SSD.map((cap) => (
+                                  <option key={cap} value={cap}>
+                                    {cap}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 );
@@ -1454,13 +1578,13 @@ export const BienesPage: React.FC = () => {
                       onChange={(e) =>
                         setEditModalBien({
                           ...editModalBien,
-                          oficina_id: Number(e.target.value),
+                          oficina_id: e.target.value ? Number(e.target.value) : null,
                         })
                       }
                       disabled={editSubunidades.length === 0}
                       className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white text-xs disabled:bg-slate-100 disabled:text-slate-400"
                     >
-                      <option value="">Seleccione subgerencia...</option>
+                      <option value="">Sin especificar</option>
                       {editSubunidades.map((sub) => {
                         const isMain = !sub.subgerencia || sub.subgerencia.trim() === '' || sub.nombre === sub.gerencia;
                         const label = isMain
@@ -1623,7 +1747,7 @@ export const BienesPage: React.FC = () => {
                     Baja Patrimonial Formal
                   </h3>
                   <p className="text-[11px] text-slate-500 font-mono">
-                    {bajaModalBien.codigo_qr} · {bajaModalBien.nombre}
+                    {bajaModalBien.codigo_qr} · {getBienDisplayName(bajaModalBien)}
                   </p>
                 </div>
               </div>

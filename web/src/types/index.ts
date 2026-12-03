@@ -59,6 +59,10 @@ export type EstadoInventario = 'INVENTARIADO' | 'PENDIENTE' | 'FALTANTE';
 export interface BienEspecificaciones {
   procesador?: string | null;
   memoria_ram?: string | null;
+  tipos_almacenamiento?: ('HDD' | 'SSD')[] | null;
+  capacidad_hdd?: string | null;
+  capacidad_ssd?: string | null;
+  // Compatibilidad retroactiva con registros anteriores
   tipo_almacenamiento?: string | null;
   capacidad_almacenamiento?: string | null;
 }
@@ -67,20 +71,21 @@ export interface Bien {
   id: number;
   codigo_qr: string;
   codigo_patrimonial?: string | null;
-  tipo_gestion: TipoGestionBien;
-  nombre: string;
-  categoria: string;
+  tipo_gestion?: TipoGestionBien | null;
+  nombre?: string | null;
+  descripcion?: string | null;
+  categoria?: string | null;
   subcategoria?: string | null;
   especificaciones?: BienEspecificaciones | null;
-  marca: string;
-  modelo: string;
+  marca?: string | null;
+  modelo?: string | null;
   numero_serie?: string | null;
   estado_conservacion: EstadoConservacion;
   estado_registro?: 'ACTIVO' | 'BAJA';
   motivo_baja?: string | null;
   fecha_baja?: string | null;
-  oficina_id?: number;
-  oficina?: Oficina;
+  oficina_id?: number | null;
+  oficina?: Oficina | null;
   trabajador_id?: number | null;
   trabajador?: Trabajador | null;
   foto_url?: string | null;
@@ -96,7 +101,7 @@ export interface Bien {
   otros_bienes_vinculados?: Array<{
     id: number;
     codigo_qr: string;
-    nombre: string;
+    nombre?: string | null;
     foto_url?: string | null;
     estado_inventario_actual: EstadoInventario;
   }>;

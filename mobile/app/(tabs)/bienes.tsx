@@ -212,7 +212,7 @@ export default function BienesScreen() {
 
           <View style={styles.cardTexts}>
             <Text style={styles.cardTitle} numberOfLines={1}>
-              {item.nombre}
+              {item.nombre || item.subcategoria || item.categoria || 'Bien patrimonial'}
             </Text>
             <Text style={styles.cardSubtitle} numberOfLines={1}>
               {item.trabajador?.nombre_completo || 'Sin responsable'} ·{' '}

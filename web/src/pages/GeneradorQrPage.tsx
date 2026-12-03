@@ -187,7 +187,7 @@ export const GeneradorQrPage: React.FC = () => {
         .filter((b) => selectedCatalogIds.includes(b.id))
         .map((b) => ({
           codigo: b.codigo_qr,
-          nombre: b.nombre,
+          nombre: b.nombre || b.subcategoria || b.categoria || 'BIEN PATRIMONIAL',
           oficina: b.oficina?.sigla || 'MDM',
         }));
     }

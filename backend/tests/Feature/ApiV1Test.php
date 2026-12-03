@@ -1640,6 +1640,90 @@ class ApiV1Test extends TestCase
         $this->assertNotNull($bienDb);
         $this->assertEquals($specs, $bienDb->especificaciones);
     }
+
+    public function test_store_bien_con_payload_vacio_autogenera_qr_y_responde_201(): void
+    {
+        $user = User::where('dni', '10000001')->first();
+        $anio = date('Y');
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/v1/bienes', []);
+
+        $response->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.nombre', null)
+            ->assertJsonPath('data.descripcion', null)
+            ->assertJsonPath('data.categoria', null)
+            ->assertJsonPath('data.oficina_id', null)
+            ->assertJsonPath('data.estado_conservacion', 'BUENO');
+
+        $codigoQr = $response->json('data.codigo_qr');
+        $this->assertNotEmpty($codigoQr);
+        $this->assertStringStartsWith("MDM-{$anio}-", $codigoQr);
+
+        $this->assertDatabaseHas('bienes', [
+            'codigo_qr' => $codigoQr,
+            'nombre' => null,
+            'oficina_id' => null,
+        ]);
+    }
+
+    public function test_store_laptop_con_almacenamiento_dual_hdd_y_ssd(): void
+    {
+        $user = User::where('dni', '10000001')->first();
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/v1/bienes', [
+                'categoria' => 'HARDWARE DE CÓMPUTO',
+                'subcategoria' => 'LAPTOP',
+                'especificaciones' => [
+                    'procesador' => 'i7',
+                    'tipos_almacenamiento' => ['HDD', 'SSD'],
+                    'capacidad_hdd' => '1TB',
+                    'capacidad_ssd' => '500GB',
+                ],
+            ]);
+
+        $response->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.subcategoria', 'LAPTOP')
+            ->assertJsonPath('data.especificaciones.procesador', 'i7')
+            ->assertJsonPath('data.especificaciones.tipos_almacenamiento', ['HDD', 'SSD'])
+            ->assertJsonPath('data.especificaciones.capacidad_hdd', '1TB')
+            ->assertJsonPath('data.especificaciones.capacidad_ssd', '500GB');
+
+        $bienDb = Bien::find($response->json('data.id'));
+        $this->assertNotNull($bienDb);
+        $this->assertEquals([
+            'procesador' => 'i7',
+            'tipos_almacenamiento' => ['HDD', 'SSD'],
+            'capacidad_hdd' => '1TB',
+            'capacidad_ssd' => '500GB',
+        ], $bienDb->especificaciones);
+    }
+
+    public function test_store_bien_con_descripcion_multilinea(): void
+    {
+        $user = User::where('dni', '10000001')->first();
+        $texto = '24 pulgadas, Full HD, incluye cable HDMI';
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->postJson('/api/v1/bienes', [
+                'nombre' => 'Monitor Dell UltraSharp',
+                'descripcion' => $texto,
+                'categoria' => 'HARDWARE DE CÓMPUTO',
+                'subcategoria' => 'MONITOR',
+            ]);
+
+        $response->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.descripcion', $texto);
+
+        $this->assertDatabaseHas('bienes', [
+            'id' => $response->json('data.id'),
+            'descripcion' => $texto,
+        ]);
+    }
 }
 
 

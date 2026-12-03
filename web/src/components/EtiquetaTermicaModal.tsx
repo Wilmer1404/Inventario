@@ -104,7 +104,7 @@ export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
             <div className="flex justify-between items-center">
               <span className="text-slate-500 font-medium">Componente:</span>
               <span className="font-semibold text-slate-800 text-right truncate max-w-[260px]">
-                {bien.nombre}
+                {bien.nombre || bien.subcategoria || bien.categoria || 'BIEN PATRIMONIAL'}
               </span>
             </div>
             <div className="flex justify-between items-center">

@@ -41,16 +41,15 @@ import {
   getSubcategorias,
   CPU_PROCESADORES,
   CPU_MEMORIAS_RAM,
-  CPU_TIPOS_ALMACENAMIENTO,
-  getCapacidadesAlmacenamiento,
-  isCpuSelection,
+  CPU_ALMACENAMIENTO_CATALOGO,
+  isComputoSpecSelection,
 } from '../../src/constants/categorias';
 
-type CpuModalField =
+type ComputoModalField =
   | 'procesador'
   | 'memoria_ram'
-  | 'tipo_almacenamiento'
-  | 'capacidad_almacenamiento'
+  | 'capacidad_hdd'
+  | 'capacidad_ssd'
   | null;
 
 export default function NuevoBienScreen() {
@@ -59,28 +58,32 @@ export default function NuevoBienScreen() {
 
   const [codigoQr, setCodigoQr] = useState(params.qr || '');
   const [nombre, setNombre] = useState('');
+  const [descripcion, setDescripcion] = useState('');
   const [categoria, setCategoria] = useState('');
   const [subcategoria, setSubcategoria] = useState('');
   const [categoriaModalVisible, setCategoriaModalVisible] = useState(false);
   const [subcategoriaModalVisible, setSubcategoriaModalVisible] = useState(false);
 
-  // Especificaciones técnicas condicionales (CPU)
+  // Especificaciones técnicas condicionales (CPU / Laptop) con almacenamiento dual
   const [procesador, setProcesador] = useState('');
   const [memoriaRam, setMemoriaRam] = useState('');
-  const [tipoAlmacenamiento, setTipoAlmacenamiento] = useState('');
-  const [capacidadAlmacenamiento, setCapacidadAlmacenamiento] = useState('');
-  const [cpuModalField, setCpuModalField] = useState<CpuModalField>(null);
+  const [hasHdd, setHasHdd] = useState(false);
+  const [capacidadHdd, setCapacidadHdd] = useState('');
+  const [hasSsd, setHasSsd] = useState(false);
+  const [capacidadSsd, setCapacidadSsd] = useState('');
+  const [computoModalField, setComputoModalField] = useState<ComputoModalField>(null);
 
   const subcategoriasActuales = getSubcategorias(categoria);
-  const isCpu = isCpuSelection(categoria, subcategoria);
-  const capacidadesActuales = getCapacidadesAlmacenamiento(tipoAlmacenamiento);
+  const isComputo = isComputoSpecSelection(categoria, subcategoria);
 
-  const clearCpuSpecs = () => {
+  const clearComputoSpecs = () => {
     setProcesador('');
     setMemoriaRam('');
-    setTipoAlmacenamiento('');
-    setCapacidadAlmacenamiento('');
-    setCpuModalField(null);
+    setHasHdd(false);
+    setCapacidadHdd('');
+    setHasSsd(false);
+    setCapacidadSsd('');
+    setComputoModalField(null);
   };
 
   const handleSelectCategoria = (cat: string) => {
@@ -88,8 +91,8 @@ export default function NuevoBienScreen() {
     const subs = getSubcategorias(cat);
     const nextSub = subs.length === 1 ? subs[0] : '';
     setSubcategoria(nextSub);
-    if (!isCpuSelection(cat, nextSub)) {
-      clearCpuSpecs();
+    if (!isComputoSpecSelection(cat, nextSub)) {
+      clearComputoSpecs();
     }
     setCategoriaModalVisible(false);
     if (subs.length > 1) {
@@ -99,28 +102,37 @@ export default function NuevoBienScreen() {
 
   const handleSelectSubcategoria = (sub: string) => {
     setSubcategoria(sub);
-    if (!isCpuSelection(categoria, sub)) {
-      clearCpuSpecs();
+    if (!isComputoSpecSelection(categoria, sub)) {
+      clearComputoSpecs();
     }
     setSubcategoriaModalVisible(false);
   };
 
-  const handleSelectCpuOption = (value: string) => {
-    if (cpuModalField === 'procesador') {
+  const handleToggleHdd = () => {
+    setHasHdd((prev) => {
+      if (prev) setCapacidadHdd('');
+      return !prev;
+    });
+  };
+
+  const handleToggleSsd = () => {
+    setHasSsd((prev) => {
+      if (prev) setCapacidadSsd('');
+      return !prev;
+    });
+  };
+
+  const handleSelectComputoOption = (value: string) => {
+    if (computoModalField === 'procesador') {
       setProcesador(value);
-      setCpuModalField(null);
-    } else if (cpuModalField === 'memoria_ram') {
+    } else if (computoModalField === 'memoria_ram') {
       setMemoriaRam(value);
-      setCpuModalField(null);
-    } else if (cpuModalField === 'tipo_almacenamiento') {
-      setTipoAlmacenamiento(value);
-      setCapacidadAlmacenamiento('');
-      setCpuModalField(null);
-      setTimeout(() => setCpuModalField('capacidad_almacenamiento'), 320);
-    } else if (cpuModalField === 'capacidad_almacenamiento') {
-      setCapacidadAlmacenamiento(value);
-      setCpuModalField(null);
+    } else if (computoModalField === 'capacidad_hdd') {
+      setCapacidadHdd(value);
+    } else if (computoModalField === 'capacidad_ssd') {
+      setCapacidadSsd(value);
     }
+    setComputoModalField(null);
   };
   const [marca, setMarca] = useState('');
   const [modelo, setModelo] = useState('');
@@ -191,16 +203,13 @@ export default function NuevoBienScreen() {
   const syncOfficeSelection = (freshOf: Oficina[]) => {
     if (freshOf.length === 0) return;
     setSelectedOficina((prev) => {
-      if (prev) {
-        const exists = freshOf.find((o) => o.id === prev.id);
-        if (exists) {
-          setSelectedGerencia((exists.gerencia || exists.nombre).trim());
-          return exists;
-        }
+      if (!prev) return null;
+      const exists = freshOf.find((o) => o.id === prev.id);
+      if (exists) {
+        setSelectedGerencia((exists.gerencia || exists.nombre).trim());
+        return exists;
       }
-      const first = freshOf[0];
-      setSelectedGerencia((first.gerencia || first.nombre).trim());
-      return first;
+      return null;
     });
   };
 
@@ -330,43 +339,44 @@ export default function NuevoBienScreen() {
   };
 
   const handleRegistrarBien = async () => {
-    if (!nombre.trim() || !selectedOficina) {
-      Alert.alert('Atención', 'Por favor complete los campos obligatorios: Nombre y Oficina asignada.');
-      return;
-    }
-    if (!categoria || !subcategoria) {
-      Alert.alert('Atención', 'Seleccione la Categoría Principal y la Subcategoría del bien.');
-      return;
-    }
-    if (isCpu && (!procesador || !memoriaRam || !tipoAlmacenamiento || !capacidadAlmacenamiento)) {
-      Alert.alert(
-        'Especificaciones Incompletas',
-        'Complete los 4 campos de Especificaciones Técnicas (CPU): Procesador, Memoria RAM, Tipo y Capacidad de Almacenamiento.'
+    const tiposAlmacenamiento: ('HDD' | 'SSD')[] = [];
+    if (hasHdd) tiposAlmacenamiento.push('HDD');
+    if (hasSsd) tiposAlmacenamiento.push('SSD');
+
+    const hasSpecs =
+      isComputo &&
+      Boolean(
+        procesador ||
+          memoriaRam ||
+          tiposAlmacenamiento.length > 0 ||
+          capacidadHdd ||
+          capacidadSsd
       );
-      return;
-    }
 
     try {
       setSaving(true);
       const res = await apiClient.post('/bienes', {
         codigo_qr: codigoQr.trim() ? codigoQr.trim().toUpperCase() : null,
         tipo_gestion: 'ACTIVO_UNICO',
-        nombre: nombre.trim(),
-        categoria: categoria.trim(),
+        nombre: nombre.trim() || null,
+        descripcion: descripcion.trim() || null,
+        categoria: categoria.trim() || null,
         subcategoria: subcategoria.trim() || null,
-        especificaciones: isCpu
+        especificaciones: hasSpecs
           ? {
-              procesador,
-              memoria_ram: memoriaRam,
-              tipo_almacenamiento: tipoAlmacenamiento,
-              capacidad_almacenamiento: capacidadAlmacenamiento,
+              procesador: procesador || null,
+              memoria_ram: memoriaRam || null,
+              tipos_almacenamiento:
+                tiposAlmacenamiento.length > 0 ? tiposAlmacenamiento : null,
+              capacidad_hdd: hasHdd ? capacidadHdd || null : null,
+              capacidad_ssd: hasSsd ? capacidadSsd || null : null,
             }
           : null,
         marca: marca.trim() || null,
         modelo: modelo.trim() || null,
         numero_serie: numeroSerie.trim() || null,
         estado_conservacion: estadoConservacion,
-        oficina_id: selectedOficina.id,
+        oficina_id: selectedOficina?.id || null,
         trabajador_id: selectedTrabajador?.id || null,
         observaciones: 'Registrado desde la app móvil',
       });
@@ -411,11 +421,15 @@ export default function NuevoBienScreen() {
     setCodigoQr('');
     setCategoria('');
     setSubcategoria('');
-    clearCpuSpecs();
+    clearComputoSpecs();
     setNombre('');
+    setDescripcion('');
     setMarca('');
     setModelo('');
     setNumeroSerie('');
+    setSelectedGerencia('');
+    setSelectedOficina(null);
+    setSelectedTrabajador(null);
     setPhotoUri(null);
   };
 
@@ -476,7 +490,7 @@ export default function NuevoBienScreen() {
 
           {/* Nombre del Bien */}
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>Descripción o Nombre *</Text>
+            <Text style={styles.label}>Nombre del Bien (Opcional)</Text>
             <TextInput
               style={styles.input}
               placeholder="Ej: Laptop HP ProBook 450 G9"
@@ -486,9 +500,24 @@ export default function NuevoBienScreen() {
             />
           </View>
 
+          {/* Descripción multilínea opcional para todos los bienes */}
+          <View style={styles.inputGroup}>
+            <Text style={styles.label}>Descripción (Opcional)</Text>
+            <TextInput
+              style={[styles.input, styles.textareaInput]}
+              placeholder='Ej. Pantalla 24", color negro, detalles adicionales...'
+              placeholderTextColor={MARCONA_COLORS.slate400}
+              value={descripcion}
+              onChangeText={setDescripcion}
+              multiline
+              numberOfLines={3}
+              textAlignVertical="top"
+            />
+          </View>
+
           {/* Paso 1: Categoría Principal */}
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>Categoría Principal *</Text>
+            <Text style={styles.label}>Categoría Principal (Opcional)</Text>
             <TouchableOpacity
               style={styles.selectorBtn}
               onPress={() => setCategoriaModalVisible(true)}
@@ -496,7 +525,7 @@ export default function NuevoBienScreen() {
             >
               <View style={styles.selectorLeft}>
                 <Text style={styles.selectorText} numberOfLines={1}>
-                  {categoria || 'Seleccionar Categoría Principal'}
+                  {categoria || 'Sin especificar'}
                 </Text>
               </View>
               <ChevronDown size={16} color={MARCONA_COLORS.slate500} />
@@ -505,7 +534,7 @@ export default function NuevoBienScreen() {
 
           {/* Paso 2: Subcategoría */}
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>Subcategoría *</Text>
+            <Text style={styles.label}>Subcategoría (Opcional)</Text>
             {subcategoriasActuales.length === 1 ? (
               <View style={styles.singleDespachoBox}>
                 <View style={styles.singleDespachoRow}>
@@ -533,7 +562,7 @@ export default function NuevoBienScreen() {
                 <View style={styles.selectorLeft}>
                   <Text style={styles.selectorText} numberOfLines={1}>
                     {subcategoria ||
-                      (categoria ? 'Seleccionar Subcategoría' : 'Primero elija una categoría')}
+                      (categoria ? 'Sin especificar' : 'Primero elija una categoría')}
                   </Text>
                 </View>
                 <ChevronDown size={16} color={MARCONA_COLORS.slate500} />
@@ -541,27 +570,29 @@ export default function NuevoBienScreen() {
             )}
           </View>
 
-          {/* Bloque condicional: Especificaciones Técnicas (CPU) */}
-          {isCpu && (
+          {/* Bloque condicional: Especificaciones Técnicas (CPU / Laptop) */}
+          {isComputo && (
             <View style={styles.cpuSection}>
               <View style={styles.cpuHeaderRow}>
                 <View style={styles.cpuIconBox}>
                   <Cpu size={16} color={MARCONA_COLORS.blue} />
                 </View>
                 <View style={styles.cpuHeaderTexts}>
-                  <Text style={styles.cpuSectionTitle}>Especificaciones Técnicas (CPU)</Text>
+                  <Text style={styles.cpuSectionTitle}>
+                    Especificaciones Técnicas (CPU / Laptop)
+                  </Text>
                   <Text style={styles.cpuSectionSubtitle}>
-                    Complete los 4 campos obligatorios de hardware interno
+                    Todos los campos son opcionales · Almacenamiento dual HDD / SSD
                   </Text>
                 </View>
               </View>
 
               {/* 1. Procesador */}
               <View style={styles.cpuFieldGroup}>
-                <Text style={styles.label}>Procesador *</Text>
+                <Text style={styles.label}>Procesador (Opcional)</Text>
                 <TouchableOpacity
                   style={styles.cpuSelectorBtn}
-                  onPress={() => setCpuModalField('procesador')}
+                  onPress={() => setComputoModalField('procesador')}
                   activeOpacity={0.8}
                 >
                   <Text
@@ -571,7 +602,7 @@ export default function NuevoBienScreen() {
                     ]}
                     numberOfLines={1}
                   >
-                    {procesador ? `Intel Core ${procesador}` : 'Seleccionar Procesador (i5 / i7 / i9)'}
+                    {procesador ? `Intel Core ${procesador}` : 'Sin especificar'}
                   </Text>
                   <ChevronDown size={16} color={MARCONA_COLORS.slate500} />
                 </TouchableOpacity>
@@ -579,10 +610,10 @@ export default function NuevoBienScreen() {
 
               {/* 2. Memoria RAM */}
               <View style={styles.cpuFieldGroup}>
-                <Text style={styles.label}>Memoria RAM *</Text>
+                <Text style={styles.label}>Memoria RAM (Opcional)</Text>
                 <TouchableOpacity
                   style={styles.cpuSelectorBtn}
-                  onPress={() => setCpuModalField('memoria_ram')}
+                  onPress={() => setComputoModalField('memoria_ram')}
                   activeOpacity={0.8}
                 >
                   <Text
@@ -592,64 +623,101 @@ export default function NuevoBienScreen() {
                     ]}
                     numberOfLines={1}
                   >
-                    {memoriaRam || 'Seleccionar Memoria RAM'}
+                    {memoriaRam || 'Sin especificar'}
                   </Text>
                   <ChevronDown size={16} color={MARCONA_COLORS.slate500} />
                 </TouchableOpacity>
               </View>
 
-              {/* 3. Almacenamiento — Tipo */}
+              {/* 3. Almacenamiento — Selección dual HDD y/o SSD */}
               <View style={styles.cpuFieldGroup}>
-                <Text style={styles.label}>Almacenamiento — Tipo *</Text>
-                <TouchableOpacity
-                  style={styles.cpuSelectorBtn}
-                  onPress={() => setCpuModalField('tipo_almacenamiento')}
-                  activeOpacity={0.8}
-                >
-                  <Text
+                <Text style={styles.label}>Almacenamiento (HDD, SSD o ambos)</Text>
+                <View style={styles.storageChipsRow}>
+                  <TouchableOpacity
                     style={[
-                      styles.cpuSelectorText,
-                      !tipoAlmacenamiento && styles.cpuSelectorPlaceholder,
+                      styles.storageChipBtn,
+                      hasHdd && styles.storageChipBtnActive,
                     ]}
-                    numberOfLines={1}
+                    onPress={handleToggleHdd}
+                    activeOpacity={0.8}
                   >
-                    {tipoAlmacenamiento || 'Seleccionar Tipo (HDD / SSD)'}
-                  </Text>
-                  <ChevronDown size={16} color={MARCONA_COLORS.slate500} />
-                </TouchableOpacity>
+                    {hasHdd && <Check size={14} color={MARCONA_COLORS.white} />}
+                    <Text
+                      style={[
+                        styles.storageChipText,
+                        hasHdd && styles.storageChipTextActive,
+                      ]}
+                    >
+                      HDD
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.storageChipBtn,
+                      hasSsd && styles.storageChipBtnActive,
+                    ]}
+                    onPress={handleToggleSsd}
+                    activeOpacity={0.8}
+                  >
+                    {hasSsd && <Check size={14} color={MARCONA_COLORS.white} />}
+                    <Text
+                      style={[
+                        styles.storageChipText,
+                        hasSsd && styles.storageChipTextActive,
+                      ]}
+                    >
+                      SSD
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
 
-              {/* 4. Almacenamiento — Capacidad (cascada según Tipo) */}
-              <View style={styles.cpuFieldGroupLast}>
-                <Text style={styles.label}>Almacenamiento — Capacidad *</Text>
-                <TouchableOpacity
-                  style={[
-                    styles.cpuSelectorBtn,
-                    !tipoAlmacenamiento && styles.selectorBtnDisabled,
-                  ]}
-                  onPress={() => {
-                    if (tipoAlmacenamiento) {
-                      setCpuModalField('capacidad_almacenamiento');
-                    }
-                  }}
-                  disabled={!tipoAlmacenamiento}
-                  activeOpacity={0.8}
-                >
-                  <Text
-                    style={[
-                      styles.cpuSelectorText,
-                      !capacidadAlmacenamiento && styles.cpuSelectorPlaceholder,
-                    ]}
-                    numberOfLines={1}
+              {/* 4A. Capacidad HDD (si HDD está activo) */}
+              {hasHdd && (
+                <View style={hasSsd ? styles.cpuFieldGroup : styles.cpuFieldGroupLast}>
+                  <Text style={styles.label}>Capacidad HDD (Opcional)</Text>
+                  <TouchableOpacity
+                    style={styles.cpuSelectorBtn}
+                    onPress={() => setComputoModalField('capacidad_hdd')}
+                    activeOpacity={0.8}
                   >
-                    {capacidadAlmacenamiento ||
-                      (tipoAlmacenamiento
-                        ? `Seleccionar Capacidad (${tipoAlmacenamiento})`
-                        : 'Primero selecciona HDD o SSD')}
-                  </Text>
-                  <ChevronDown size={16} color={MARCONA_COLORS.slate500} />
-                </TouchableOpacity>
-              </View>
+                    <Text
+                      style={[
+                        styles.cpuSelectorText,
+                        !capacidadHdd && styles.cpuSelectorPlaceholder,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {capacidadHdd || 'Seleccionar Capacidad HDD (500GB / 1TB / 2TB)'}
+                    </Text>
+                    <ChevronDown size={16} color={MARCONA_COLORS.slate500} />
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {/* 4B. Capacidad SSD (si SSD está activo) */}
+              {hasSsd && (
+                <View style={styles.cpuFieldGroupLast}>
+                  <Text style={styles.label}>Capacidad SSD (Opcional)</Text>
+                  <TouchableOpacity
+                    style={styles.cpuSelectorBtn}
+                    onPress={() => setComputoModalField('capacidad_ssd')}
+                    activeOpacity={0.8}
+                  >
+                    <Text
+                      style={[
+                        styles.cpuSelectorText,
+                        !capacidadSsd && styles.cpuSelectorPlaceholder,
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {capacidadSsd || 'Seleccionar Capacidad SSD (250GB / 500GB / 1TB)'}
+                    </Text>
+                    <ChevronDown size={16} color={MARCONA_COLORS.slate500} />
+                  </TouchableOpacity>
+                </View>
+              )}
             </View>
           )}
 
@@ -727,7 +795,7 @@ export default function NuevoBienScreen() {
 
           {/* Paso 1: Gerencia / Órgano Principal */}
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>Gerencia / Órgano Principal *</Text>
+            <Text style={styles.label}>Gerencia / Órgano Principal (Opcional)</Text>
             <TouchableOpacity
               style={styles.selectorBtn}
               onPress={() => {
@@ -739,7 +807,7 @@ export default function NuevoBienScreen() {
               <View style={styles.selectorLeft}>
                 <Building size={16} color={MARCONA_COLORS.slate500} />
                 <Text style={styles.selectorText} numberOfLines={1}>
-                  {selectedGerencia || 'Seleccionar Gerencia / Órgano'}
+                  {selectedGerencia || 'Sin especificar'}
                 </Text>
               </View>
               <ChevronDown size={16} color={MARCONA_COLORS.slate500} />
@@ -748,7 +816,7 @@ export default function NuevoBienScreen() {
 
           {/* Paso 2: Subgerencia / Oficina */}
           <View style={styles.inputGroup}>
-            <Text style={styles.label}>Subgerencia / Oficina *</Text>
+            <Text style={styles.label}>Subgerencia / Oficina (Opcional)</Text>
             {subunidadesActuales.length === 1 ? (
               <View style={styles.singleDespachoBox}>
                 <View style={styles.singleDespachoRow}>
@@ -899,6 +967,13 @@ export default function NuevoBienScreen() {
               </TouchableOpacity>
             </View>
             <ScrollView style={styles.modalScroll}>
+              <TouchableOpacity
+                style={styles.modalItem}
+                onPress={() => handleSelectCategoria('')}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.modalItemUnassigned}>Sin especificar (limpiar)</Text>
+              </TouchableOpacity>
               {CATEGORIAS_PRINCIPALES.map((c) => {
                 const isSelected = categoria === c;
                 const subs = getSubcategorias(c);
@@ -947,6 +1022,13 @@ export default function NuevoBienScreen() {
               </TouchableOpacity>
             </View>
             <ScrollView style={styles.modalScroll}>
+              <TouchableOpacity
+                style={styles.modalItem}
+                onPress={() => handleSelectSubcategoria('')}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.modalItemUnassigned}>Sin especificar (limpiar)</Text>
+              </TouchableOpacity>
               {subcategoriasActuales.map((s) => {
                 const isSelected = subcategoria === s;
                 return (
@@ -970,59 +1052,64 @@ export default function NuevoBienScreen() {
         </SafeAreaView>
       </Modal>
 
-      {/* Modal Selector de Especificaciones Técnicas (CPU) */}
-      <Modal visible={cpuModalField !== null} transparent animationType="slide">
+      {/* Modal Selector de Especificaciones Técnicas (CPU / Laptop) */}
+      <Modal visible={computoModalField !== null} transparent animationType="slide">
         <SafeAreaView style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
             <View style={styles.modalHeaderRow}>
               <View style={styles.modalHeaderTitleBox}>
                 <Text style={styles.modalTitle} numberOfLines={1}>
-                  {cpuModalField === 'procesador'
+                  {computoModalField === 'procesador'
                     ? 'Procesador'
-                    : cpuModalField === 'memoria_ram'
+                    : computoModalField === 'memoria_ram'
                     ? 'Memoria RAM'
-                    : cpuModalField === 'tipo_almacenamiento'
-                    ? 'Almacenamiento — Tipo'
-                    : 'Almacenamiento — Capacidad'}
+                    : computoModalField === 'capacidad_hdd'
+                    ? 'Capacidad HDD'
+                    : 'Capacidad SSD'}
                 </Text>
                 <Text style={styles.modalSubtitle} numberOfLines={1}>
-                  {cpuModalField === 'capacidad_almacenamiento' && tipoAlmacenamiento
-                    ? `Tipo seleccionado: ${tipoAlmacenamiento}`
-                    : 'Especificaciones Técnicas (CPU)'}
+                  Especificaciones Técnicas (CPU / Laptop)
                 </Text>
               </View>
               <TouchableOpacity
-                onPress={() => setCpuModalField(null)}
+                onPress={() => setComputoModalField(null)}
                 style={styles.modalCloseBtn}
               >
                 <X size={20} color={MARCONA_COLORS.slate500} />
               </TouchableOpacity>
             </View>
             <ScrollView style={styles.modalScroll}>
-              {(cpuModalField === 'procesador'
+              <TouchableOpacity
+                style={styles.modalItem}
+                onPress={() => handleSelectComputoOption('')}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.modalItemUnassigned}>Sin especificar (limpiar)</Text>
+              </TouchableOpacity>
+              {(computoModalField === 'procesador'
                 ? CPU_PROCESADORES
-                : cpuModalField === 'memoria_ram'
+                : computoModalField === 'memoria_ram'
                 ? CPU_MEMORIAS_RAM
-                : cpuModalField === 'tipo_almacenamiento'
-                ? CPU_TIPOS_ALMACENAMIENTO
-                : capacidadesActuales
+                : computoModalField === 'capacidad_hdd'
+                ? CPU_ALMACENAMIENTO_CATALOGO.HDD
+                : CPU_ALMACENAMIENTO_CATALOGO.SSD
               ).map((option) => {
                 const currentVal =
-                  cpuModalField === 'procesador'
+                  computoModalField === 'procesador'
                     ? procesador
-                    : cpuModalField === 'memoria_ram'
+                    : computoModalField === 'memoria_ram'
                     ? memoriaRam
-                    : cpuModalField === 'tipo_almacenamiento'
-                    ? tipoAlmacenamiento
-                    : capacidadAlmacenamiento;
+                    : computoModalField === 'capacidad_hdd'
+                    ? capacidadHdd
+                    : capacidadSsd;
                 const isSelected = currentVal === option;
                 const displayLabel =
-                  cpuModalField === 'procesador' ? `Intel Core ${option}` : option;
+                  computoModalField === 'procesador' ? `Intel Core ${option}` : option;
                 return (
                   <TouchableOpacity
                     key={option}
                     style={[styles.modalItem, isSelected && styles.modalItemSelected]}
-                    onPress={() => handleSelectCpuOption(option)}
+                    onPress={() => handleSelectComputoOption(option)}
                     activeOpacity={0.7}
                   >
                     <View style={styles.modalItemContent}>
@@ -1034,13 +1121,6 @@ export default function NuevoBienScreen() {
                       >
                         {displayLabel}
                       </Text>
-                      {cpuModalField === 'tipo_almacenamiento' && (
-                        <Text style={styles.modalItemCount}>
-                          {option === 'HDD'
-                            ? 'Capacidades: 500GB · 1TB · 2TB'
-                            : 'Capacidades: 250GB · 500GB · 1TB'}
-                        </Text>
-                      )}
                     </View>
                     {isSelected && <Check size={18} color={MARCONA_COLORS.red} />}
                   </TouchableOpacity>
@@ -1082,6 +1162,18 @@ export default function NuevoBienScreen() {
             </View>
 
             <ScrollView style={styles.modalScroll}>
+              <TouchableOpacity
+                style={styles.modalItem}
+                onPress={() => {
+                  setSelectedGerencia('');
+                  setSelectedOficina(null);
+                  setGerenciaModalVisible(false);
+                  setGerenciaSearchQuery('');
+                }}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.modalItemUnassigned}>Sin oficina asignada (limpiar)</Text>
+              </TouchableOpacity>
               {filteredGerencias.map((g) => {
                 const subs = gerenciasMap.get(g) || [];
                 const isSelected = selectedGerencia === g;
@@ -1697,5 +1789,38 @@ const styles = StyleSheet.create({
   cpuSelectorPlaceholder: {
     fontWeight: '500',
     color: MARCONA_COLORS.slate400,
+  },
+  textareaInput: {
+    minHeight: 78,
+    paddingTop: 10,
+  },
+  storageChipsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 6,
+  },
+  storageChipBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 11,
+    backgroundColor: MARCONA_COLORS.white,
+    borderWidth: 1.5,
+    borderColor: '#BFDBFE',
+  },
+  storageChipBtnActive: {
+    backgroundColor: MARCONA_COLORS.blue,
+    borderColor: MARCONA_COLORS.blue,
+  },
+  storageChipText: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: MARCONA_COLORS.slate700,
+  },
+  storageChipTextActive: {
+    color: MARCONA_COLORS.white,
   },
 });

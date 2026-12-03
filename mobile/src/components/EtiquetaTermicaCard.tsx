@@ -63,7 +63,12 @@ export const EtiquetaTermicaCard: React.FC<EtiquetaTermicaCardProps> = ({ bien }
     return styles.sideColumnText;
   };
 
-  let compText = (bien.nombre || '').toUpperCase();
+  let compText = (
+    bien.nombre ||
+    bien.subcategoria ||
+    bien.categoria ||
+    'BIEN PATRIMONIAL'
+  ).toUpperCase();
   if (compText.length > 34) {
     compText = compText.slice(0, 31) + '...';
   }

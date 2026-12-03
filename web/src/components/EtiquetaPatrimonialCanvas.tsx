@@ -302,7 +302,12 @@ export const EtiquetaPatrimonialCanvas: React.FC<EtiquetaPatrimonialCanvasProps>
       ctx.font = 'bold 18px Arial, Helvetica, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      let compText = `COMPONENTE: ${(bien.nombre || '').toUpperCase()}`;
+      let compText = `COMPONENTE: ${(
+        bien.nombre ||
+        bien.subcategoria ||
+        bien.categoria ||
+        'BIEN PATRIMONIAL'
+      ).toUpperCase()}`;
       while (ctx.measureText(compText).width > 700 && compText.length > 15) {
         compText = compText.slice(0, -4) + '...';
       }

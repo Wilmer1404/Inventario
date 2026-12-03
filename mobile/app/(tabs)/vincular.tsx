@@ -187,7 +187,7 @@ export default function VincularScreen() {
           showFloatingBanner({
             type: 'error',
             title: 'Bien dado de baja: no se puede vincular a un kit',
-            subtitle: `${b.codigo_qr} · ${b.nombre}`,
+            subtitle: `${b.codigo_qr} · ${b.nombre || b.subcategoria || b.categoria || 'Bien patrimonial'}`,
           }, 3000);
           return;
         }
@@ -195,8 +195,8 @@ export default function VincularScreen() {
         const nuevoItem: SessionBienItem = {
           id: b.id,
           codigo_qr: b.codigo_qr,
-          nombre: b.nombre,
-          categoria: b.categoria,
+          nombre: b.nombre || b.subcategoria || b.categoria || 'Bien patrimonial',
+          categoria: b.categoria || 'Sin categoría',
           foto_url: b.foto_url,
         };
 
@@ -324,8 +324,8 @@ export default function VincularScreen() {
         const mapped: SessionBienItem[] = (Array.isArray(rawBienes) ? rawBienes : []).map((b: Bien) => ({
           id: b.id,
           codigo_qr: b.codigo_qr,
-          nombre: b.nombre,
-          categoria: b.categoria,
+          nombre: b.nombre || b.subcategoria || b.categoria || 'Bien patrimonial',
+          categoria: b.categoria || 'Sin categoría',
           foto_url: b.foto_url,
         }));
         setBienesSession(mapped);

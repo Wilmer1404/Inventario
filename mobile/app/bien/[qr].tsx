@@ -33,7 +33,12 @@ import { Bien, BienVinculadoResumen, CampanaInventario } from '../../src/types';
 import { MARCONA_COLORS } from '../../src/theme/styles';
 import { dataCache, CACHE_KEYS } from '../../src/store/dataCache';
 import { EtiquetaTermicaModal } from '../../src/components/EtiquetaTermicaModal';
-import { formatCategoria, formatEspecificacionesCpu } from '../../src/constants/categorias';
+import {
+  formatCategoria,
+  formatEspecificacionesCpu,
+  extractAlmacenamientoSpecs,
+  getBienDisplayName,
+} from '../../src/constants/categorias';
 
 export default function FichaBienScreen() {
   const { qr } = useLocalSearchParams<{ qr: string }>();
@@ -373,7 +378,7 @@ export default function FichaBienScreen() {
           </View>
 
           {/* Título Grande */}
-          <Text style={styles.bienTitle}>{bien.nombre}</Text>
+          <Text style={styles.bienTitle}>{getBienDisplayName(bien)}</Text>
         </View>
 
         {/* Botón de Confirmar Inventario o Banner */}
@@ -439,11 +444,11 @@ export default function FichaBienScreen() {
           <View style={styles.gridRow}>
             <View style={styles.gridCol}>
               <Text style={styles.specLabel}>Marca</Text>
-              <Text style={styles.specValue}>{bien.marca}</Text>
+              <Text style={styles.specValue}>{bien.marca || '—'}</Text>
             </View>
             <View style={styles.gridCol}>
               <Text style={styles.specLabel}>Modelo</Text>
-              <Text style={styles.specValue}>{bien.modelo}</Text>
+              <Text style={styles.specValue}>{bien.modelo || '—'}</Text>
             </View>
           </View>
 
@@ -460,46 +465,55 @@ export default function FichaBienScreen() {
             </View>
           </View>
 
-          {formatEspecificacionesCpu(bien.especificaciones) && (
-            <View style={styles.cpuSpecsBox}>
-              <View style={styles.cpuSpecsHeader}>
-                <Cpu size={14} color={MARCONA_COLORS.blue} />
-                <Text style={styles.cpuSpecsHeaderTitle}>Especificaciones</Text>
-              </View>
-              <View style={styles.cpuSpecsRow}>
-                <View style={styles.cpuSpecsCol}>
-                  <Text style={styles.cpuSpecsLabel}>Procesador</Text>
-                  <Text style={styles.cpuSpecsValue}>
-                    {bien.especificaciones?.procesador || '—'}
-                  </Text>
-                </View>
-                <View style={styles.cpuSpecsCol}>
-                  <Text style={styles.cpuSpecsLabel}>Memoria RAM</Text>
-                  <Text style={styles.cpuSpecsValue}>
-                    {bien.especificaciones?.memoria_ram || '—'}
-                  </Text>
-                </View>
-                <View style={styles.cpuSpecsCol}>
-                  <Text style={styles.cpuSpecsLabel}>Almacenamiento</Text>
-                  <Text style={styles.cpuSpecsValue}>
-                    {[
-                      bien.especificaciones?.tipo_almacenamiento,
-                      bien.especificaciones?.capacidad_almacenamiento,
-                    ]
-                      .filter(Boolean)
-                      .join(' ') || '—'}
-                  </Text>
-                </View>
-              </View>
+          {Boolean(bien.descripcion && bien.descripcion.trim()) && (
+            <View style={styles.descripcionBox}>
+              <Text style={styles.specLabel}>Descripción</Text>
+              <Text style={styles.descripcionText}>{bien.descripcion}</Text>
             </View>
           )}
+
+          {formatEspecificacionesCpu(bien.especificaciones) && (() => {
+            const { hasHdd, capacidadHdd, hasSsd, capacidadSsd } =
+              extractAlmacenamientoSpecs(bien.especificaciones);
+            const storageLines: string[] = [];
+            if (hasSsd) storageLines.push(capacidadSsd ? `SSD: ${capacidadSsd}` : 'SSD');
+            if (hasHdd) storageLines.push(capacidadHdd ? `HDD: ${capacidadHdd}` : 'HDD');
+            return (
+              <View style={styles.cpuSpecsBox}>
+                <View style={styles.cpuSpecsHeader}>
+                  <Cpu size={14} color={MARCONA_COLORS.blue} />
+                  <Text style={styles.cpuSpecsHeaderTitle}>Especificaciones</Text>
+                </View>
+                <View style={styles.cpuSpecsRow}>
+                  <View style={styles.cpuSpecsCol}>
+                    <Text style={styles.cpuSpecsLabel}>Procesador</Text>
+                    <Text style={styles.cpuSpecsValue}>
+                      {bien.especificaciones?.procesador || '—'}
+                    </Text>
+                  </View>
+                  <View style={styles.cpuSpecsCol}>
+                    <Text style={styles.cpuSpecsLabel}>Memoria RAM</Text>
+                    <Text style={styles.cpuSpecsValue}>
+                      {bien.especificaciones?.memoria_ram || '—'}
+                    </Text>
+                  </View>
+                  <View style={styles.cpuSpecsCol}>
+                    <Text style={styles.cpuSpecsLabel}>Almacenamiento</Text>
+                    <Text style={styles.cpuSpecsValue}>
+                      {storageLines.length > 0 ? storageLines.join('\n') : '—'}
+                    </Text>
+                  </View>
+                </View>
+              </View>
+            );
+          })()}
 
           <View style={styles.divider} />
 
           <View style={styles.specItem}>
             <Text style={styles.specLabel}>Oficina</Text>
             <Text style={styles.specValue}>
-              {bien.oficina?.nombre || 'Subgerencia de Logística y Control Patrimonial'}
+              {bien.oficina?.nombre || 'Sin oficina asignada'}
             </Text>
           </View>
 
@@ -536,7 +550,7 @@ export default function FichaBienScreen() {
 
                   <View style={styles.linkedDetails}>
                     <Text style={styles.linkedName} numberOfLines={1}>
-                      {otro.nombre}
+                      {otro.nombre || 'Bien patrimonial'}
                     </Text>
                     <Text style={styles.linkedQr}>{otro.codigo_qr}</Text>
                   </View>
@@ -599,7 +613,7 @@ export default function FichaBienScreen() {
                 <Text style={styles.photoCardTitle}>Foto del bien</Text>
                 {bien.codigo_qr ? (
                   <Text style={styles.photoCardSubtitle} numberOfLines={1}>
-                    {bien.codigo_qr} · {bien.nombre}
+                    {bien.codigo_qr} · {getBienDisplayName(bien)}
                   </Text>
                 ) : null}
               </View>
@@ -1229,5 +1243,21 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '800',
     color: MARCONA_COLORS.slate900,
+  },
+  descripcionBox: {
+    backgroundColor: MARCONA_COLORS.slate50,
+    borderWidth: 1,
+    borderColor: MARCONA_COLORS.slate200,
+    borderRadius: 12,
+    padding: 12,
+    marginTop: 6,
+    marginBottom: 4,
+  },
+  descripcionText: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: MARCONA_COLORS.slate800,
+    fontWeight: '500',
+    marginTop: 3,
   },
 });

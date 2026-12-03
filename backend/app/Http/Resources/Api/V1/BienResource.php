@@ -119,6 +119,7 @@ class BienResource extends JsonResource
             'codigo_patrimonial' => $this->codigo_patrimonial,
             'tipo_gestion' => $this->tipo_gestion,
             'nombre' => $this->nombre,
+            'descripcion' => $this->descripcion,
             'categoria' => $this->categoria,
             'subcategoria' => $this->subcategoria,
             'especificaciones' => $this->especificaciones,

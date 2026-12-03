@@ -75,14 +75,52 @@ function normalizeLabel(value?: string | null): string {
     .toUpperCase();
 }
 
-export function isCpuSelection(
+export function isComputoSpecSelection(
   categoria?: string | null,
   subcategoria?: string | null
 ): boolean {
-  return (
-    normalizeLabel(categoria) === 'HARDWARE DE COMPUTO' &&
-    normalizeLabel(subcategoria) === 'CPU'
-  );
+  const cat = normalizeLabel(categoria);
+  const sub = normalizeLabel(subcategoria);
+  return cat === 'HARDWARE DE COMPUTO' && (sub === 'CPU' || sub === 'LAPTOP');
+}
+
+export const isCpuSelection = isComputoSpecSelection;
+
+export interface ExtractedAlmacenamientoSpecs {
+  hasHdd: boolean;
+  capacidadHdd: string;
+  hasSsd: boolean;
+  capacidadSsd: string;
+}
+
+export function extractAlmacenamientoSpecs(
+  specs?: BienEspecificaciones | null
+): ExtractedAlmacenamientoSpecs {
+  if (!specs) {
+    return { hasHdd: false, capacidadHdd: '', hasSsd: false, capacidadSsd: '' };
+  }
+
+  const tiposArr = Array.isArray(specs.tipos_almacenamiento)
+    ? specs.tipos_almacenamiento.map((t) => (t || '').trim().toUpperCase())
+    : [];
+
+  let capacidadHdd = (specs.capacidad_hdd || '').trim();
+  let capacidadSsd = (specs.capacidad_ssd || '').trim();
+  let hasHdd = tiposArr.includes('HDD') || Boolean(capacidadHdd);
+  let hasSsd = tiposArr.includes('SSD') || Boolean(capacidadSsd);
+
+  // Compatibilidad retroactiva con registros anteriores (tipo_almacenamiento + capacidad_almacenamiento)
+  const legacyTipo = (specs.tipo_almacenamiento || '').trim().toUpperCase();
+  const legacyCap = (specs.capacidad_almacenamiento || '').trim();
+  if (legacyTipo === 'HDD') {
+    hasHdd = true;
+    if (!capacidadHdd && legacyCap) capacidadHdd = legacyCap;
+  } else if (legacyTipo === 'SSD') {
+    hasSsd = true;
+    if (!capacidadSsd && legacyCap) capacidadSsd = legacyCap;
+  }
+
+  return { hasHdd, capacidadHdd, hasSsd, capacidadSsd };
 }
 
 export function formatEspecificacionesCpu(
@@ -99,15 +137,38 @@ export function formatEspecificacionesCpu(
     parts.push(/ram$/i.test(ram) ? ram : `${ram} RAM`);
   }
 
-  const tipo = (specs.tipo_almacenamiento || '').trim();
-  const cap = (specs.capacidad_almacenamiento || '').trim();
-  if (tipo && cap) {
-    parts.push(`${tipo} ${cap}`);
-  } else if (tipo) {
-    parts.push(tipo);
-  } else if (cap) {
-    parts.push(cap);
+  const { hasHdd, capacidadHdd, hasSsd, capacidadSsd } = extractAlmacenamientoSpecs(specs);
+  const storageParts: string[] = [];
+  if (hasSsd) {
+    storageParts.push(capacidadSsd ? `SSD ${capacidadSsd}` : 'SSD');
+  }
+  if (hasHdd) {
+    storageParts.push(capacidadHdd ? `HDD ${capacidadHdd}` : 'HDD');
+  }
+  if (storageParts.length > 0) {
+    parts.push(storageParts.join(' + '));
+  } else {
+    // Respaldo si solo existiera capacidad_almacenamiento heredada sin tipo
+    const legacyCap = (specs.capacidad_almacenamiento || '').trim();
+    if (legacyCap) parts.push(legacyCap);
   }
 
   return parts.length > 0 ? parts.join(' · ') : null;
+}
+
+export function getBienDisplayName(
+  bien?: {
+    nombre?: string | null;
+    subcategoria?: string | null;
+    categoria?: string | null;
+  } | null,
+  fallback = 'Bien patrimonial'
+): string {
+  const nombre = (bien?.nombre || '').trim();
+  if (nombre) return nombre;
+  const sub = (bien?.subcategoria || '').trim();
+  if (sub) return sub;
+  const cat = (bien?.categoria || '').trim();
+  if (cat) return cat;
+  return fallback;
 }

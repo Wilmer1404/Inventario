@@ -6,7 +6,7 @@ import { MARCONA_COLORS } from '../theme/styles';
 
 interface BienThumbnailProps {
   fotoUrl?: string | null;
-  categoria?: string;
+  categoria?: string | null;
   size?: number;
   style?: StyleProp<ViewStyle>;
 }
