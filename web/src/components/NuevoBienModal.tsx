@@ -615,7 +615,7 @@ export const NuevoBienModal: React.FC<NuevoBienModalProps> = ({
                     </div>
                     <div>
                       <h4 className="text-xs font-bold text-blue-950">
-                        Especificaciones Técnicas (CPU / Laptop)
+                        Especificaciones Técnicas (CPU / Laptop / All-in-One)
                       </h4>
                       <p className="text-[10px] text-blue-700">
                         Hardware interno · Todos los campos son opcionales

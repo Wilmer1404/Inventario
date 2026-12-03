@@ -1051,7 +1051,7 @@ export const BienesPage: React.FC = () => {
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <p className="text-[11px] text-blue-900 font-bold uppercase flex items-center gap-1.5">
                         <Cpu size={13} className="text-blue-700" />
-                        <span>Especificaciones Técnicas (CPU / Laptop)</span>
+                        <span>Especificaciones Técnicas (CPU / Laptop / All-in-One)</span>
                       </p>
                       <span className="text-[10px] font-semibold text-blue-700 bg-white px-2 py-0.5 rounded border border-blue-200">
                         {cpuSummary}
@@ -1295,7 +1295,7 @@ export const BienesPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Bloque condicional: Especificaciones Técnicas (CPU / Laptop) */}
+              {/* Bloque condicional: Especificaciones Técnicas (CPU / Laptop / All-in-One) */}
               {isComputoSpecSelection(editModalBien.categoria, editModalBien.subcategoria) && (() => {
                 const specs = editModalBien.especificaciones || {};
                 const curProc = specs.procesador || '';
@@ -1348,7 +1348,7 @@ export const BienesPage: React.FC = () => {
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-1.5 text-blue-950 font-bold text-xs">
                         <Cpu size={14} className="text-blue-700" />
-                        <span>Especificaciones Técnicas (CPU / Laptop)</span>
+                        <span>Especificaciones Técnicas (CPU / Laptop / All-in-One)</span>
                       </div>
                       <span className="text-[10px] text-blue-600 font-medium">Opcionales</span>
                     </div>

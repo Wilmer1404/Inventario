@@ -570,7 +570,7 @@ export default function NuevoBienScreen() {
             )}
           </View>
 
-          {/* Bloque condicional: Especificaciones Técnicas (CPU / Laptop) */}
+          {/* Bloque condicional: Especificaciones Técnicas (CPU / Laptop / All-in-One) */}
           {isComputo && (
             <View style={styles.cpuSection}>
               <View style={styles.cpuHeaderRow}>
@@ -579,7 +579,7 @@ export default function NuevoBienScreen() {
                 </View>
                 <View style={styles.cpuHeaderTexts}>
                   <Text style={styles.cpuSectionTitle}>
-                    Especificaciones Técnicas (CPU / Laptop)
+                    Especificaciones Técnicas (CPU / Laptop / All-in-One)
                   </Text>
                   <Text style={styles.cpuSectionSubtitle}>
                     Todos los campos son opcionales · Almacenamiento dual HDD / SSD
@@ -1052,7 +1052,7 @@ export default function NuevoBienScreen() {
         </SafeAreaView>
       </Modal>
 
-      {/* Modal Selector de Especificaciones Técnicas (CPU / Laptop) */}
+      {/* Modal Selector de Especificaciones Técnicas (CPU / Laptop / All-in-One) */}
       <Modal visible={computoModalField !== null} transparent animationType="slide">
         <SafeAreaView style={styles.modalBackdrop}>
           <View style={styles.modalSheet}>
@@ -1068,7 +1068,7 @@ export default function NuevoBienScreen() {
                     : 'Capacidad SSD'}
                 </Text>
                 <Text style={styles.modalSubtitle} numberOfLines={1}>
-                  Especificaciones Técnicas (CPU / Laptop)
+                  Especificaciones Técnicas (CPU / Laptop / All-in-One)
                 </Text>
               </View>
               <TouchableOpacity

@@ -2,10 +2,10 @@ import type { BienEspecificaciones } from '../types';
 
 /**
  * Catálogo oficial de Categorías → Subcategorías de bienes patrimoniales
- * (8 categorías · 37 subcategorías).
+ * (8 categorías · 38 subcategorías).
  */
 export const CATEGORIAS_BIENES: Record<string, string[]> = {
-  'HARDWARE DE CÓMPUTO': ['CPU', 'MONITOR', 'LAPTOP', 'TABLET', 'PANTALLA INTERACTIVA'],
+  'HARDWARE DE CÓMPUTO': ['CPU', 'MONITOR', 'LAPTOP', 'ALL-IN-ONE', 'TABLET', 'PANTALLA INTERACTIVA'],
   'PERIFÉRICOS': [
     'MOUSE',
     'TECLADO',
@@ -81,7 +81,10 @@ export function isComputoSpecSelection(
 ): boolean {
   const cat = normalizeLabel(categoria);
   const sub = normalizeLabel(subcategoria);
-  return cat === 'HARDWARE DE COMPUTO' && (sub === 'CPU' || sub === 'LAPTOP');
+  return (
+    cat === 'HARDWARE DE COMPUTO' &&
+    (sub === 'CPU' || sub === 'LAPTOP' || sub === 'ALL-IN-ONE')
+  );
 }
 
 export const isCpuSelection = isComputoSpecSelection;
