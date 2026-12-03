@@ -36,6 +36,8 @@ import {
   getSavedPrinter,
   getInvertPolarity,
   setInvertPolarity,
+  getRotate180Preference,
+  setRotate180Preference,
   getPrinterOffsetXMm,
   setPrinterOffsetXMm,
   getPrinterOffsetYMm,
@@ -65,6 +67,7 @@ export default function PerfilScreen() {
   // Estados de Impresora Bluetooth
   const [savedPrinter, setSavedPrinter] = useState<SavedPrinter | null>(null);
   const [invertPolarity, setInvertPolarityState] = useState(false);
+  const [rotate180, setRotate180State] = useState(true);
   const [offsetXMm, setOffsetXMm] = useState<number>(0);
   const [offsetYMm, setOffsetYMm] = useState<number>(0);
   const [testingPrinter, setTestingPrinter] = useState(false);
@@ -86,6 +89,7 @@ export default function PerfilScreen() {
 
     getSavedPrinter().then((p) => setSavedPrinter(p));
     getInvertPolarity().then((inv) => setInvertPolarityState(inv));
+    getRotate180Preference().then((rot) => setRotate180State(rot));
     getPrinterOffsetXMm().then((x) => setOffsetXMm(x));
     getPrinterOffsetYMm().then((y) => setOffsetYMm(y));
   }, []);
@@ -210,7 +214,7 @@ export default function PerfilScreen() {
 
     try {
       setTestingPrinter(true);
-      await printTestLabelTspl(savedPrinter, undefined, { offsetXMm, offsetYMm });
+      await printTestLabelTspl(savedPrinter, undefined, { offsetXMm, offsetYMm, rotate180 });
       Alert.alert('Prueba Enviada', `Se envió la etiqueta de calibración 50×30 mm a ${savedPrinter.name}.`);
     } catch (err: any) {
       Alert.alert('Error de Conexión', err.message || 'No se pudo comunicar con la impresora.');
@@ -222,6 +226,11 @@ export default function PerfilScreen() {
   const handleTogglePolarity = async (val: boolean) => {
     setInvertPolarityState(val);
     await setInvertPolarity(val);
+  };
+
+  const handleToggleRotate180 = async (val: boolean) => {
+    setRotate180State(val);
+    await setRotate180Preference(val);
   };
 
   const handleUpdateOffsetX = async (delta: number) => {
@@ -463,6 +472,22 @@ export default function PerfilScreen() {
               onValueChange={handleTogglePolarity}
               trackColor={{ false: MARCONA_COLORS.slate200, true: '#BFDBFE' }}
               thumbColor={invertPolarity ? MARCONA_COLORS.blue : '#FFFFFF'}
+            />
+          </View>
+
+          {/* Switch Rotar Impresión 180° */}
+          <View style={styles.switchSecondaryRow}>
+            <View style={styles.polarityLeft}>
+              <Text style={styles.polarityTitle}>Rotar impresión 180°</Text>
+              <Text style={styles.polaritySubtitle}>
+                Mantiene la etiqueta mirando hacia ti al salir de la XP-P323B.
+              </Text>
+            </View>
+            <Switch
+              value={rotate180}
+              onValueChange={handleToggleRotate180}
+              trackColor={{ false: MARCONA_COLORS.slate200, true: '#BFDBFE' }}
+              thumbColor={rotate180 ? MARCONA_COLORS.blue : '#FFFFFF'}
             />
           </View>
 
@@ -1022,6 +1047,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: MARCONA_COLORS.slate100,
+  },
+  switchSecondaryRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 10,
+    marginTop: 10,
     borderTopWidth: 1,
     borderTopColor: MARCONA_COLORS.slate100,
   },

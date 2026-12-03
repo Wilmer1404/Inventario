@@ -14,6 +14,7 @@ const STORAGE_PRINTER_KEY = '@marcona_printer:preferred';
 const STORAGE_POLARITY_KEY = '@marcona_printer:invert_polarity';
 const STORAGE_OFFSET_X_KEY = '@marcona_printer:offset_x_mm';
 const STORAGE_OFFSET_Y_KEY = '@marcona_printer:offset_y_mm';
+const STORAGE_ROTATE_180_KEY = '@marcona_printer:rotate_180';
 
 export type PrinterTransport = 'classic' | 'ble';
 
@@ -317,6 +318,20 @@ export async function setPrinterOffsetYMm(val: number): Promise<void> {
   await AsyncStorage.setItem(STORAGE_OFFSET_Y_KEY, String(clamped));
 }
 
+export async function getRotate180Preference(): Promise<boolean> {
+  try {
+    const raw = await AsyncStorage.getItem(STORAGE_ROTATE_180_KEY);
+    if (raw === null) return true;
+    return raw !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export async function setRotate180Preference(enabled: boolean): Promise<void> {
+  await AsyncStorage.setItem(STORAGE_ROTATE_180_KEY, enabled ? 'true' : 'false');
+}
+
 // -------------------------------------------------------------
 // BLUETOOTH CLÁSICO (RFCOMM / SPP — PRINCIPAL EN ANDROID)
 // -------------------------------------------------------------
@@ -581,12 +596,14 @@ export function buildTsplFromPngBase64(
     density?: number;
     offsetXMm?: number;
     offsetYMm?: number;
+    rotate180?: boolean;
   }
 ): Uint8Array {
   const invert = options?.invertPolarity ?? false;
   const density = options?.density ?? 8;
   const offsetXMm = Math.max(-15, Math.min(15, options?.offsetXMm ?? 0));
   const offsetYMm = Math.max(-6, Math.min(6, options?.offsetYMm ?? 0));
+  const rotate180 = options?.rotate180 ?? true;
 
   // 1. Decodificar PNG usando UPNG (JS puro)
   const rawBytes = base64ToUint8Array(pngBase64);
@@ -614,13 +631,15 @@ export function buildTsplFromPngBase64(
     bitmapBytes.fill(0x00);
   }
 
-  // 4. Remuestreo y binarización
+  // 4. Remuestreo, rotación 180° opcional (pura, sin espejo) y binarización
   for (let y = 0; y < targetHeight; y++) {
-    const srcY = Math.min(srcHeight - 1, Math.floor((y / targetHeight) * srcHeight));
+    const rawSrcY = Math.min(srcHeight - 1, Math.floor((y / targetHeight) * srcHeight));
+    const srcY = rotate180 ? srcHeight - 1 - rawSrcY : rawSrcY;
     const rowOffset = y * bytesPerRow;
 
     for (let x = 0; x < targetWidth; x++) {
-      const srcX = Math.min(srcWidth - 1, Math.floor((x / targetWidth) * srcWidth));
+      const rawSrcX = Math.min(srcWidth - 1, Math.floor((x / targetWidth) * srcWidth));
+      const srcX = rotate180 ? srcWidth - 1 - rawSrcX : rawSrcX;
       const pixelIdx = (srcY * srcWidth + srcX) * 4;
 
       const r = rgba[pixelIdx];
@@ -867,7 +886,8 @@ export async function printTsplData(
 export async function printPngLabelToSavedPrinter(
   pngBase64: string,
   onProgress?: (message: string) => void,
-  printerOverride?: SavedPrinter
+  printerOverride?: SavedPrinter,
+  options?: { rotate180?: boolean }
 ): Promise<void> {
   const targetPrinter = printerOverride ?? (await getSavedPrinter());
   if (!targetPrinter) {
@@ -875,16 +895,20 @@ export async function printPngLabelToSavedPrinter(
   }
 
   onProgress?.('Generando trama TSPL (400×240)...');
-  const [invertPolarity, offsetXMm, offsetYMm] = await Promise.all([
+  const [invertPolarity, offsetXMm, offsetYMm, savedRotate180] = await Promise.all([
     getInvertPolarity(),
     getPrinterOffsetXMm(),
     getPrinterOffsetYMm(),
+    options?.rotate180 !== undefined
+      ? Promise.resolve(options.rotate180)
+      : getRotate180Preference(),
   ]);
 
   const tsplPayload = buildTsplFromPngBase64(pngBase64, {
     invertPolarity,
     offsetXMm,
     offsetYMm,
+    rotate180: savedRotate180,
   });
 
   await printTsplData(targetPrinter, tsplPayload, onProgress);
@@ -896,7 +920,7 @@ export async function printPngLabelToSavedPrinter(
 export async function printTestLabelTspl(
   printerOrId: SavedPrinter | string,
   onProgress?: (msg: string) => void,
-  calibration?: { offsetXMm?: number; offsetYMm?: number }
+  calibration?: { offsetXMm?: number; offsetYMm?: number; rotate180?: boolean }
 ): Promise<void> {
   const offsetXMm =
     calibration?.offsetXMm !== undefined
@@ -906,6 +930,10 @@ export async function printTestLabelTspl(
     calibration?.offsetYMm !== undefined
       ? calibration.offsetYMm
       : await getPrinterOffsetYMm();
+  const rotate180 =
+    calibration?.rotate180 !== undefined
+      ? calibration.rotate180
+      : await getRotate180Preference();
 
   const dotsX = Math.round(offsetXMm * 8);
   const dotsY = Math.round(offsetYMm * 8);
@@ -913,11 +941,12 @@ export async function printTestLabelTspl(
   const refY = Math.max(0, dotsY);
   const shiftCmd = dotsY < 0 ? `SHIFT ${dotsY}\r\n` : '';
   const sizeWidth = Math.max(50, Math.min(72, Math.round(50 + Math.max(0, offsetXMm))));
+  const directionCmd = rotate180 ? `DIRECTION 0,0\r\n` : `DIRECTION 1,0\r\n`;
 
   const testTspl =
     `SIZE ${sizeWidth} mm,30 mm\r\n` +
     `GAP 2 mm,0 mm\r\n` +
-    `DIRECTION 1,0\r\n` +
+    directionCmd +
     `REFERENCE ${refX},${refY}\r\n` +
     shiftCmd +
     `DENSITY 8\r\n` +
