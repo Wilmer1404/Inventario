@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import {
   Users,
   Building,
@@ -81,7 +81,10 @@ export const OficinasTrabajadoresPage: React.FC = () => {
   const [formTrabDni, setFormTrabDni] = useState('');
   const [formTrabNombre, setFormTrabNombre] = useState('');
   const [formTrabCargo, setFormTrabCargo] = useState('');
+  const [formTrabGerencia, setFormTrabGerencia] = useState('');
   const [formTrabOficinaId, setFormTrabOficinaId] = useState<number | ''>('');
+  const [trabSubmitting, setTrabSubmitting] = useState(false);
+  const [trabFormError, setTrabFormError] = useState<string | null>(null);
 
   const [formOfCodigo, setFormOfCodigo] = useState('');
   const [formOfNombre, setFormOfNombre] = useState('');
@@ -90,6 +93,76 @@ export const OficinasTrabajadoresPage: React.FC = () => {
   const [formOfSubgerencia, setFormOfSubgerencia] = useState('');
   const [siglaManual, setSiglaManual] = useState(false);
   const [codigoManual, setCodigoManual] = useState(false);
+  const [ofSubmitting, setOfSubmitting] = useState(false);
+  const [ofFormError, setOfFormError] = useState<string | null>(null);
+
+  const extractApiError = (err: any, fallback: string): string => {
+    const data = err?.response?.data;
+    if (data?.errors && typeof data.errors === 'object') {
+      const details = Object.values(data.errors)
+        .flat()
+        .filter((m): m is string => typeof m === 'string' && m.trim().length > 0);
+      if (details.length > 0) {
+        return details.join(' · ');
+      }
+    }
+    return data?.message || fallback;
+  };
+
+  // Agrupar oficinas por Gerencia / Órgano Principal para cascada de Trabajador
+  const allOficinasForSelect = oficinasCatalog.length > 0 ? oficinasCatalog : oficinas;
+
+  const trabGerenciasMap = useMemo(() => {
+    const map = new Map<string, Oficina[]>();
+    allOficinasForSelect.forEach((of) => {
+      const gKey = (of.gerencia || of.nombre).trim();
+      if (!map.has(gKey)) {
+        map.set(gKey, []);
+      }
+      map.get(gKey)!.push(of);
+    });
+    return map;
+  }, [allOficinasForSelect]);
+
+  const listaTrabGerencias = useMemo(() => {
+    return Array.from(trabGerenciasMap.keys());
+  }, [trabGerenciasMap]);
+
+  const trabSubunidades = useMemo(() => {
+    if (!formTrabGerencia) return [];
+    const list = trabGerenciasMap.get(formTrabGerencia) || [];
+    return [...list].sort((a, b) => {
+      const aIsMain = !a.subgerencia || a.subgerencia.trim() === '' || a.nombre === a.gerencia;
+      const bIsMain = !b.subgerencia || b.subgerencia.trim() === '' || b.nombre === b.gerencia;
+      if (aIsMain && !bIsMain) return -1;
+      if (!aIsMain && bIsMain) return 1;
+      return a.nombre.localeCompare(b.nombre);
+    });
+  }, [formTrabGerencia, trabGerenciasMap]);
+
+  const handleTrabGerenciaChange = (nuevaGerencia: string) => {
+    setFormTrabGerencia(nuevaGerencia);
+    if (!nuevaGerencia) {
+      setFormTrabOficinaId('');
+      return;
+    }
+    const subs = trabGerenciasMap.get(nuevaGerencia) || [];
+    if (subs.length === 1) {
+      setFormTrabOficinaId(subs[0].id);
+    } else if (subs.length > 1) {
+      const exists = subs.find((o) => Number(o.id) === Number(formTrabOficinaId));
+      if (exists) {
+        setFormTrabOficinaId(exists.id);
+      } else {
+        const main =
+          subs.find((o) => !o.subgerencia || o.subgerencia.trim() === '' || o.nombre === o.gerencia) ||
+          subs[0];
+        setFormTrabOficinaId(main.id);
+      }
+    } else {
+      setFormTrabOficinaId('');
+    }
+  };
 
   // Helper para generar Sigla institucional automática
   const generarSiglaOficina = (nombre: string): string => {
@@ -194,7 +267,9 @@ export const OficinasTrabajadoresPage: React.FC = () => {
 
   const fetchOficinasCatalog = async () => {
     try {
-      const res = await apiClient.get<ApiResponse<Oficina[]>>('/oficinas');
+      const res = await apiClient.get<ApiResponse<Oficina[]>>('/oficinas', {
+        params: { _t: Date.now() },
+      });
       if (res.data.success && Array.isArray(res.data.data)) {
         setOficinasCatalog(res.data.data);
       }
@@ -207,6 +282,7 @@ export const OficinasTrabajadoresPage: React.FC = () => {
       const params: Record<string, any> = {
         page,
         per_page: 10,
+        _t: Date.now(),
       };
       const s = search !== undefined ? search : searchOficina;
       if (s.trim()) params.search = s.trim();
@@ -370,27 +446,41 @@ export const OficinasTrabajadoresPage: React.FC = () => {
   // Submit Trabajador (Crear o Editar)
   const handleSubmitTrabajador = async (e: React.FormEvent) => {
     e.preventDefault();
+    setTrabFormError(null);
     if (!formTrabDni.trim() || !formTrabNombre.trim() || !formTrabCargo.trim() || !formTrabOficinaId) {
-      alert('Por favor complete todos los campos.');
+      setTrabFormError('Por favor complete todos los campos obligatorios, incluyendo la oficina asignada.');
       return;
     }
 
     try {
-      if (editingTrabajador) {
-        await apiClient.put(`/trabajadores/${editingTrabajador.id}`, {
-          dni: formTrabDni.trim(),
-          nombre_completo: formTrabNombre.trim(),
-          cargo: formTrabCargo.trim(),
-          oficina_id: Number(formTrabOficinaId),
-        });
-      } else {
-        await apiClient.post('/trabajadores', {
-          dni: formTrabDni.trim(),
-          nombre_completo: formTrabNombre.trim(),
-          cargo: formTrabCargo.trim(),
-          oficina_id: Number(formTrabOficinaId),
-        });
+      setTrabSubmitting(true);
+      const payload = {
+        dni: formTrabDni.trim(),
+        nombre_completo: formTrabNombre.trim(),
+        cargo: formTrabCargo.trim(),
+        oficina_id: Number(formTrabOficinaId),
+      };
+
+      const res = editingTrabajador
+        ? await apiClient.put<ApiResponse<Trabajador>>(`/trabajadores/${editingTrabajador.id}`, payload)
+        : await apiClient.post<ApiResponse<Trabajador>>('/trabajadores', payload);
+
+      if (!res.data.success) {
+        setTrabFormError(res.data.message || 'No se pudo guardar el trabajador.');
+        return;
       }
+
+      const savedTrabajador = res.data.data;
+      if (selectedTrabajador && savedTrabajador && selectedTrabajador.id === savedTrabajador.id) {
+        setSelectedTrabajador(savedTrabajador);
+      }
+
+      setBajaTrabajadorSuccess(
+        editingTrabajador
+          ? `Trabajador ${savedTrabajador?.nombre_completo || payload.nombre_completo} actualizado exitosamente.`
+          : `Trabajador ${savedTrabajador?.nombre_completo || payload.nombre_completo} registrado exitosamente.`
+      );
+      setTimeout(() => setBajaTrabajadorSuccess(null), 4000);
 
       setIsModalTrabajadorOpen(false);
       setEditingTrabajador(null);
@@ -398,31 +488,38 @@ export const OficinasTrabajadoresPage: React.FC = () => {
       fetchOficinas(pageOficinas);
       fetchOficinasCatalog();
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Error al guardar trabajador.');
+      setTrabFormError(extractApiError(err, 'Error al guardar trabajador.'));
+    } finally {
+      setTrabSubmitting(false);
     }
   };
 
   // Submit Oficina (Crear o Editar)
   const handleSubmitOficina = async (e: React.FormEvent) => {
     e.preventDefault();
+    setOfFormError(null);
     if (!formOfCodigo.trim() || !formOfNombre.trim() || !formOfSigla.trim()) {
-      alert('Por favor complete todos los campos de la oficina.');
+      setOfFormError('Por favor complete todos los campos obligatorios de la oficina.');
       return;
     }
 
     try {
+      setOfSubmitting(true);
       const payload = {
-        codigo: formOfCodigo.trim(),
+        codigo: formOfCodigo.trim().toUpperCase(),
         nombre: formOfNombre.trim(),
-        sigla: formOfSigla.trim(),
+        sigla: formOfSigla.trim().toUpperCase(),
         gerencia: formOfGerencia.trim() || null,
         subgerencia: formOfSubgerencia.trim() || null,
       };
 
-      if (editingOficina) {
-        await apiClient.put(`/oficinas/${editingOficina.id}`, payload);
-      } else {
-        await apiClient.post('/oficinas', payload);
+      const res = editingOficina
+        ? await apiClient.put<ApiResponse<Oficina>>(`/oficinas/${editingOficina.id}`, payload)
+        : await apiClient.post<ApiResponse<Oficina>>('/oficinas', payload);
+
+      if (!res.data.success) {
+        setOfFormError(res.data.message || 'No se pudo guardar la oficina.');
+        return;
       }
 
       setIsModalOficinaOpen(false);
@@ -430,7 +527,9 @@ export const OficinasTrabajadoresPage: React.FC = () => {
       fetchOficinas(pageOficinas);
       fetchOficinasCatalog();
     } catch (err: any) {
-      alert(err.response?.data?.message || 'Error al guardar oficina.');
+      setOfFormError(extractApiError(err, 'Error al guardar oficina.'));
+    } finally {
+      setOfSubmitting(false);
     }
   };
 
@@ -449,7 +548,7 @@ export const OficinasTrabajadoresPage: React.FC = () => {
             }`}
           >
             <Users size={15} />
-            <span>Trabajadores / Custodios ({trabajadores.length})</span>
+            <span>Trabajadores / Custodios ({paginationTrabajadores.total || trabajadores.length})</span>
           </button>
 
           <button
@@ -461,7 +560,7 @@ export const OficinasTrabajadoresPage: React.FC = () => {
             }`}
           >
             <Building size={15} />
-            <span>Oficinas y Gerencias ({oficinas.length})</span>
+            <span>Oficinas y Gerencias ({paginationOficinas.total || oficinas.length})</span>
           </button>
         </div>
 
@@ -471,11 +570,14 @@ export const OficinasTrabajadoresPage: React.FC = () => {
             {activeTab === 'trabajadores' ? (
               <button
                 onClick={() => {
+                  const firstOf = allOficinasForSelect[0];
                   setEditingTrabajador(null);
                   setFormTrabDni('');
                   setFormTrabNombre('');
                   setFormTrabCargo('');
-                  setFormTrabOficinaId(oficinas[0]?.id || '');
+                  setFormTrabGerencia(firstOf ? (firstOf.gerencia || firstOf.nombre).trim() : '');
+                  setFormTrabOficinaId(firstOf?.id || '');
+                  setTrabFormError(null);
                   setIsModalTrabajadorOpen(true);
                 }}
                 className="flex items-center gap-1.5 px-3.5 py-2 bg-[#B91C1C] hover:bg-red-800 text-white text-xs font-bold rounded-lg shadow-sm transition-colors"
@@ -494,6 +596,7 @@ export const OficinasTrabajadoresPage: React.FC = () => {
                   setFormOfSubgerencia('');
                   setSiglaManual(false);
                   setCodigoManual(false);
+                  setOfFormError(null);
                   setIsModalOficinaOpen(true);
                 }}
                 className="flex items-center gap-1.5 px-3.5 py-2 bg-[#B91C1C] hover:bg-red-800 text-white text-xs font-bold rounded-lg shadow-sm transition-colors"
@@ -726,11 +829,20 @@ export const OficinasTrabajadoresPage: React.FC = () => {
                               {isAdmin && (
                                 <button
                                   onClick={() => {
+                                    const resolvedOfId = t.oficina_id ?? t.oficina?.id ?? '';
+                                    const matchedOf =
+                                      (resolvedOfId
+                                        ? allOficinasForSelect.find((o) => Number(o.id) === Number(resolvedOfId))
+                                        : undefined) || t.oficina;
                                     setEditingTrabajador(t);
                                     setFormTrabDni(t.dni);
                                     setFormTrabNombre(t.nombre_completo);
                                     setFormTrabCargo(t.cargo);
-                                    setFormTrabOficinaId(t.oficina_id || '');
+                                    setFormTrabGerencia(
+                                      matchedOf ? (matchedOf.gerencia || matchedOf.nombre).trim() : ''
+                                    );
+                                    setFormTrabOficinaId(resolvedOfId ? Number(resolvedOfId) : '');
+                                    setTrabFormError(null);
                                     setIsModalTrabajadorOpen(true);
                                   }}
                                   title="Editar trabajador"
@@ -860,6 +972,7 @@ export const OficinasTrabajadoresPage: React.FC = () => {
                                 setFormOfSubgerencia(of.subgerencia || '');
                                 setSiglaManual(true);
                                 setCodigoManual(true);
+                                setOfFormError(null);
                                 setIsModalOficinaOpen(true);
                               }}
                               className="p-1.5 hover:bg-slate-100 text-slate-500 hover:text-slate-800 rounded-md transition-colors"
@@ -1011,6 +1124,12 @@ export const OficinasTrabajadoresPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleSubmitTrabajador} className="space-y-3 text-xs">
+              {trabFormError && (
+                <div className="p-2.5 bg-red-50 border border-red-200 text-red-700 rounded-lg text-xs font-medium">
+                  {trabFormError}
+                </div>
+              )}
+
               <div>
                 <label className="block text-slate-600 font-semibold mb-1">DNI (8 dígitos) *</label>
                 <input
@@ -1049,35 +1168,83 @@ export const OficinasTrabajadoresPage: React.FC = () => {
               </div>
 
               <div>
-                <label className="block text-slate-600 font-semibold mb-1">Oficina Asignada *</label>
+                <label className="block text-slate-600 font-semibold mb-1">
+                  Gerencia / Órgano Principal *
+                </label>
                 <select
-                  value={formTrabOficinaId}
-                  onChange={(e) => setFormTrabOficinaId(Number(e.target.value))}
+                  value={formTrabGerencia}
+                  onChange={(e) => handleTrabGerenciaChange(e.target.value)}
                   required
                   className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white"
                 >
-                  <option value="">Seleccione oficina...</option>
-                  {(oficinasCatalog.length > 0 ? oficinasCatalog : oficinas).map((of) => (
-                    <option key={of.id} value={of.id}>
-                      {of.sigla} - {of.nombre}
+                  <option value="">Seleccione gerencia...</option>
+                  {listaTrabGerencias.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
                     </option>
                   ))}
                 </select>
               </div>
 
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">
+                  Subgerencia / Oficina Asignada *
+                </label>
+                {trabSubunidades.length === 1 ? (
+                  <div className="px-3 py-1.5 border border-emerald-200 rounded-lg bg-emerald-50 text-emerald-800 text-xs flex flex-col justify-center min-h-[34px]">
+                    <span className="font-semibold truncate">
+                      {trabSubunidades[0].nombre} ({trabSubunidades[0].sigla})
+                    </span>
+                    <span className="text-[10px] text-emerald-600">
+                      Despacho único · Sigla: {trabSubunidades[0].sigla}
+                    </span>
+                  </div>
+                ) : (
+                  <select
+                    value={formTrabOficinaId}
+                    onChange={(e) =>
+                      setFormTrabOficinaId(e.target.value ? Number(e.target.value) : '')
+                    }
+                    required
+                    disabled={trabSubunidades.length === 0}
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white disabled:bg-slate-100 disabled:text-slate-400"
+                  >
+                    <option value="">Seleccione oficina...</option>
+                    {trabSubunidades.map((sub) => {
+                      const isMain =
+                        !sub.subgerencia || sub.subgerencia.trim() === '' || sub.nombre === sub.gerencia;
+                      const label = isMain
+                        ? `Despacho Principal (${sub.gerencia || sub.nombre}) [${sub.sigla}]`
+                        : `${sub.subgerencia || sub.nombre} [${sub.sigla}]`;
+                      return (
+                        <option key={sub.id} value={sub.id}>
+                          {label}
+                        </option>
+                      );
+                    })}
+                  </select>
+                )}
+              </div>
+
               <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
                 <button
                   type="button"
+                  disabled={trabSubmitting}
                   onClick={() => setIsModalTrabajadorOpen(false)}
-                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold"
+                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold disabled:opacity-50"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-[#B91C1C] hover:bg-red-800 text-white rounded-lg font-bold"
+                  disabled={trabSubmitting}
+                  className="px-4 py-1.5 bg-[#B91C1C] hover:bg-red-800 text-white rounded-lg font-bold disabled:opacity-50"
                 >
-                  {editingTrabajador ? 'Guardar Cambios' : 'Registrar'}
+                  {trabSubmitting
+                    ? 'Guardando...'
+                    : editingTrabajador
+                    ? 'Guardar Cambios'
+                    : 'Registrar'}
                 </button>
               </div>
             </form>
@@ -1102,6 +1269,12 @@ export const OficinasTrabajadoresPage: React.FC = () => {
             </div>
 
             <form onSubmit={handleSubmitOficina} className="space-y-3 text-xs">
+              {ofFormError && (
+                <div className="p-2.5 bg-red-50 border border-red-200 text-red-700 rounded-lg text-xs font-medium">
+                  {ofFormError}
+                </div>
+              )}
+
               {/* PRIMER CAMPO: Nombre de la Gerencia / Oficina */}
               <div>
                 <label className="block text-slate-600 font-semibold mb-1">
@@ -1183,16 +1356,22 @@ export const OficinasTrabajadoresPage: React.FC = () => {
               <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
                 <button
                   type="button"
+                  disabled={ofSubmitting}
                   onClick={() => setIsModalOficinaOpen(false)}
-                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold"
+                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold disabled:opacity-50"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-[#B91C1C] hover:bg-red-800 text-white rounded-lg font-bold"
+                  disabled={ofSubmitting}
+                  className="px-4 py-1.5 bg-[#B91C1C] hover:bg-red-800 text-white rounded-lg font-bold disabled:opacity-50"
                 >
-                  {editingOficina ? 'Guardar Cambios' : 'Crear Oficina'}
+                  {ofSubmitting
+                    ? 'Guardando...'
+                    : editingOficina
+                    ? 'Guardar Cambios'
+                    : 'Crear Oficina'}
                 </button>
               </div>
             </form>

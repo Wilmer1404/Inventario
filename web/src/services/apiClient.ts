@@ -1,4 +1,5 @@
 import axios, { type AxiosInstance, type InternalAxiosRequestConfig } from 'axios';
+import type { ApiResponse, Bien } from '../types';
 
 const rawBaseUrl = (import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api/v1').trim();
 const BASE_URL = rawBaseUrl.endsWith('/') ? rawBaseUrl.slice(0, -1) : rawBaseUrl;
@@ -34,5 +35,10 @@ apiClient.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+export const marcarBienImpreso = async (bienId: number): Promise<Bien | null> => {
+  const res = await apiClient.post<ApiResponse<Bien>>(`/bienes/${bienId}/marcar-impreso`);
+  return res.data.success ? res.data.data : null;
+};
 
 export default apiClient;

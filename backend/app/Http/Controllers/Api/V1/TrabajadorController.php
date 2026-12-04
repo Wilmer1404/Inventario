@@ -6,10 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\Api\V1\BienResource;
 use App\Http\Resources\Api\V1\TrabajadorResource;
 use App\Models\Bien;
+use App\Models\HistorialMovimiento;
 use App\Models\Trabajador;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 
 class TrabajadorController extends Controller
 {
@@ -92,6 +94,12 @@ class TrabajadorController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $request->merge([
+            'dni' => is_string($request->input('dni')) ? trim($request->input('dni')) : $request->input('dni'),
+            'nombre_completo' => is_string($request->input('nombre_completo')) ? trim($request->input('nombre_completo')) : $request->input('nombre_completo'),
+            'cargo' => is_string($request->input('cargo')) ? trim($request->input('cargo')) : $request->input('cargo'),
+        ]);
+
         $validated = $request->validate([
             'dni' => ['required', 'string', 'size:8', 'unique:trabajadores,dni'],
             'nombre_completo' => ['required', 'string', 'max:255'],
@@ -101,10 +109,10 @@ class TrabajadorController extends Controller
         ]);
 
         $trabajador = Trabajador::create([
-            'dni' => trim($validated['dni']),
-            'nombre_completo' => trim($validated['nombre_completo']),
-            'cargo' => trim($validated['cargo']),
-            'oficina_id' => $validated['oficina_id'],
+            'dni' => $validated['dni'],
+            'nombre_completo' => $validated['nombre_completo'],
+            'cargo' => $validated['cargo'],
+            'oficina_id' => (int) $validated['oficina_id'],
             'activo' => $validated['activo'] ?? true,
         ]);
 
@@ -116,7 +124,7 @@ class TrabajadorController extends Controller
             new TrabajadorResource($trabajador),
             'Trabajador registrado exitosamente.',
             201
-        );
+        )->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
     /**
@@ -124,8 +132,21 @@ class TrabajadorController extends Controller
      */
     public function update(Request $request, Trabajador $trabajador): JsonResponse
     {
+        $normalize = [];
+        foreach (['dni', 'nombre_completo', 'cargo'] as $field) {
+            if ($request->has($field) && is_string($request->input($field))) {
+                $normalize[$field] = trim($request->input($field));
+            }
+        }
+        if ($request->has('oficina_id') && is_numeric($request->input('oficina_id'))) {
+            $normalize['oficina_id'] = (int) $request->input('oficina_id');
+        }
+        if ($normalize) {
+            $request->merge($normalize);
+        }
+
         $validated = $request->validate([
-            'dni' => ['sometimes', 'required', 'string', 'size:8', 'unique:trabajadores,dni,' . $trabajador->id],
+            'dni' => ['sometimes', 'required', 'string', 'size:8', Rule::unique('trabajadores', 'dni')->ignore($trabajador->id)],
             'nombre_completo' => ['sometimes', 'required', 'string', 'max:255'],
             'cargo' => ['sometimes', 'required', 'string', 'max:255'],
             'oficina_id' => ['sometimes', 'required', 'integer', 'exists:oficinas,id'],
@@ -133,20 +154,58 @@ class TrabajadorController extends Controller
         ]);
 
         $trabajador->update([
-            'dni' => isset($validated['dni']) ? trim($validated['dni']) : $trabajador->dni,
-            'nombre_completo' => isset($validated['nombre_completo']) ? trim($validated['nombre_completo']) : $trabajador->nombre_completo,
-            'cargo' => isset($validated['cargo']) ? trim($validated['cargo']) : $trabajador->cargo,
+            'dni' => $validated['dni'] ?? $trabajador->dni,
+            'nombre_completo' => $validated['nombre_completo'] ?? $trabajador->nombre_completo,
+            'cargo' => $validated['cargo'] ?? $trabajador->cargo,
             'oficina_id' => $validated['oficina_id'] ?? $trabajador->oficina_id,
             'activo' => $validated['activo'] ?? $trabajador->activo,
         ]);
 
+        $campanaActiva = BienResource::getCampanaActiva();
+        $trabajador->refresh();
         $trabajador->load(['oficina', 'usuarioBaja']);
-        $trabajador->loadCount(['bienes' => fn($q) => $q->where('estado_registro', 'ACTIVO')]);
+        $trabajador->loadCount([
+            'bienes' => fn ($q) => $q->where('estado_registro', 'ACTIVO'),
+            'bienes as inventariados_count' => function ($q) use ($campanaActiva) {
+                $q->where('estado_registro', 'ACTIVO');
+                if ($campanaActiva) {
+                    $q->whereHas('verificaciones', function ($sub) use ($campanaActiva) {
+                        $sub->where('campana_id', $campanaActiva->id)
+                            ->whereNotIn('estado_verificado', ['FALTANTE', 'NO_LOCALIZADO']);
+                    });
+                } else {
+                    $q->whereRaw('1 = 0');
+                }
+            },
+        ]);
 
         return $this->successResponse(
             new TrabajadorResource($trabajador),
             'Trabajador actualizado exitosamente.'
-        );
+        )->header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    }
+
+    /**
+     * Eliminar físicamente un trabajador sin bienes ni historial asociado.
+     */
+    public function destroy(Trabajador $trabajador): JsonResponse
+    {
+        $tieneBienes = $trabajador->bienes()->exists();
+        $tieneHistorial = HistorialMovimiento::where('trabajador_anterior_id', $trabajador->id)
+            ->orWhere('trabajador_nuevo_id', $trabajador->id)
+            ->exists();
+
+        if ($tieneBienes || $tieneHistorial) {
+            return $this->errorResponse(
+                'No se puede eliminar físicamente este trabajador porque posee bienes o historial de movimientos asociados. Utilice la opción Dar de baja.',
+                422
+            );
+        }
+
+        $trabajador->delete();
+
+        return $this->successResponse(null, 'Trabajador eliminado exitosamente.')
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
     /**
@@ -185,12 +244,13 @@ class TrabajadorController extends Controller
             'usuario_baja_id' => $request->user()->id,
         ]);
 
+        $trabajador->refresh();
         $trabajador->load(['oficina', 'usuarioBaja']);
-        $trabajador->loadCount(['bienes' => fn($q) => $q->where('estado_registro', 'ACTIVO')]);
+        $trabajador->loadCount(['bienes' => fn ($q) => $q->where('estado_registro', 'ACTIVO')]);
 
         return $this->successResponse(
             new TrabajadorResource($trabajador),
             'Trabajador dado de baja exitosamente.'
-        );
+        )->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 }

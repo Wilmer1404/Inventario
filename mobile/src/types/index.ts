@@ -2,6 +2,12 @@ export interface ApiResponse<T = any> {
   success: boolean;
   message: string;
   data: T;
+  meta?: {
+    qr_regenerated?: boolean;
+    previous_codigo_qr?: string | null;
+    requiere_reimpresion?: boolean;
+    [key: string]: any;
+  };
   errors?: Record<string, string[]>;
 }
 
@@ -97,6 +103,7 @@ export interface Bien {
   trabajador?: Trabajador | null;
   foto_url?: string | null;
   observaciones?: string | null;
+  requiere_reimpresion?: boolean;
   estado_inventario_actual?: EstadoInventario;
   ultima_verificacion?: UltimaVerificacion | null;
   otros_bienes_vinculados?: BienVinculadoResumen[];

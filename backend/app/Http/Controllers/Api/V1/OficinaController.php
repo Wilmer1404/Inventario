@@ -7,8 +7,8 @@ use App\Models\Oficina;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 
 class OficinaController extends Controller
 {
@@ -146,6 +146,22 @@ class OficinaController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        $normalize = [];
+        if ($request->has('nombre') && is_string($request->input('nombre'))) {
+            $normalize['nombre'] = trim($request->input('nombre'));
+        }
+        if ($request->has('codigo') && is_string($request->input('codigo'))) {
+            $trimmed = strtoupper(trim($request->input('codigo')));
+            $normalize['codigo'] = $trimmed === '' ? null : $trimmed;
+        }
+        if ($request->has('sigla') && is_string($request->input('sigla'))) {
+            $trimmed = strtoupper(trim($request->input('sigla')));
+            $normalize['sigla'] = $trimmed === '' ? null : $trimmed;
+        }
+        if ($normalize) {
+            $request->merge($normalize);
+        }
+
         $validated = $request->validate([
             'nombre' => ['required', 'string', 'max:255'],
             'codigo' => ['nullable', 'string', 'max:20', 'unique:oficinas,codigo'],
@@ -155,9 +171,9 @@ class OficinaController extends Controller
             'activo' => ['nullable', 'boolean'],
         ]);
 
-        $nombre = trim($validated['nombre']);
-        $sigla = !empty($validated['sigla']) ? strtoupper(trim($validated['sigla'])) : self::generarSigla($nombre);
-        $codigo = !empty($validated['codigo']) ? strtoupper(trim($validated['codigo'])) : self::generarCodigoUnico($sigla);
+        $nombre = $validated['nombre'];
+        $sigla = ! empty($validated['sigla']) ? $validated['sigla'] : self::generarSigla($nombre);
+        $codigo = ! empty($validated['codigo']) ? $validated['codigo'] : self::generarCodigoUnico($sigla);
         $gerencia = isset($validated['gerencia']) && trim((string) $validated['gerencia']) !== '' ? trim((string) $validated['gerencia']) : null;
         $subgerencia = isset($validated['subgerencia']) && trim((string) $validated['subgerencia']) !== '' ? trim((string) $validated['subgerencia']) : null;
 
@@ -175,7 +191,8 @@ class OficinaController extends Controller
             'trabajadores' => fn ($q) => $q->where('activo', true),
         ]);
 
-        return $this->successResponse($oficina, 'Oficina registrada exitosamente.', 201);
+        return $this->successResponse($oficina, 'Oficina registrada exitosamente.', 201)
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
     /**
@@ -183,8 +200,22 @@ class OficinaController extends Controller
      */
     public function update(Request $request, Oficina $oficina): JsonResponse
     {
+        $normalize = [];
+        if ($request->has('codigo') && is_string($request->input('codigo'))) {
+            $normalize['codigo'] = strtoupper(trim($request->input('codigo')));
+        }
+        if ($request->has('nombre') && is_string($request->input('nombre'))) {
+            $normalize['nombre'] = trim($request->input('nombre'));
+        }
+        if ($request->has('sigla') && is_string($request->input('sigla'))) {
+            $normalize['sigla'] = strtoupper(trim($request->input('sigla')));
+        }
+        if ($normalize) {
+            $request->merge($normalize);
+        }
+
         $validated = $request->validate([
-            'codigo' => ['sometimes', 'required', 'string', 'max:20', 'unique:oficinas,codigo,' . $oficina->id],
+            'codigo' => ['sometimes', 'required', 'string', 'max:20', Rule::unique('oficinas', 'codigo')->ignore($oficina->id)],
             'nombre' => ['sometimes', 'required', 'string', 'max:255'],
             'sigla' => ['sometimes', 'required', 'string', 'max:20'],
             'gerencia' => ['nullable', 'string', 'max:150'],
@@ -193,9 +224,9 @@ class OficinaController extends Controller
         ]);
 
         $dataToUpdate = [
-            'codigo' => isset($validated['codigo']) ? trim($validated['codigo']) : $oficina->codigo,
-            'nombre' => isset($validated['nombre']) ? trim($validated['nombre']) : $oficina->nombre,
-            'sigla' => isset($validated['sigla']) ? strtoupper(trim($validated['sigla'])) : $oficina->sigla,
+            'codigo' => $validated['codigo'] ?? $oficina->codigo,
+            'nombre' => $validated['nombre'] ?? $oficina->nombre,
+            'sigla' => $validated['sigla'] ?? $oficina->sigla,
             'activo' => $validated['activo'] ?? $oficina->activo,
         ];
 
@@ -208,12 +239,32 @@ class OficinaController extends Controller
         }
 
         $oficina->update($dataToUpdate);
+        $oficina->refresh();
 
         $oficina->loadCount([
             'bienes' => fn ($q) => $q->where('estado_registro', 'ACTIVO'),
             'trabajadores' => fn ($q) => $q->where('activo', true),
         ]);
 
-        return $this->successResponse($oficina, 'Oficina actualizada exitosamente.');
+        return $this->successResponse($oficina, 'Oficina actualizada exitosamente.')
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    }
+
+    /**
+     * Eliminar una oficina municipal si no posee bienes ni trabajadores asociados.
+     */
+    public function destroy(Oficina $oficina): JsonResponse
+    {
+        if ($oficina->bienes()->exists() || $oficina->trabajadores()->exists()) {
+            return $this->errorResponse(
+                'No se puede eliminar esta oficina porque posee bienes o trabajadores asignados. Reasígnelos antes de eliminarla.',
+                422
+            );
+        }
+
+        $oficina->delete();
+
+        return $this->successResponse(null, 'Oficina eliminada exitosamente.')
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 }

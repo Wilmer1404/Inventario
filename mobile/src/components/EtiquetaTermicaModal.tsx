@@ -35,6 +35,8 @@ import {
 } from '../services/bluetoothPrinter';
 import { MARCONA_COLORS } from '../theme/styles';
 import { getEtiquetaComponenteLabel } from '../constants/categorias';
+import { marcarBienImpreso } from '../services/apiClient';
+import { dataCache, CACHE_KEYS } from '../store/dataCache';
 
 interface EtiquetaTermicaModalProps {
   visible: boolean;
@@ -42,6 +44,7 @@ interface EtiquetaTermicaModalProps {
   onClose: () => void;
   onRegistrarOtro?: () => void;
   onPrintBluetooth?: (bien: Bien) => void;
+  onMarkedPrinted?: (updatedBien: Bien) => void;
 }
 
 export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
@@ -50,10 +53,13 @@ export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
   onClose,
   onRegistrarOtro,
   onPrintBluetooth,
+  onMarkedPrinted,
 }) => {
   const [printingSystem, setPrintingSystem] = useState(false);
   const [sharingPdf, setSharingPdf] = useState(false);
   const [printingBt, setPrintingBt] = useState(false);
+  const [markingPrinted, setMarkingPrinted] = useState(false);
+  const [markedDone, setMarkedDone] = useState(false);
   const [bluetoothStatus, setBluetoothStatus] = useState<string | null>(null);
   const [savedPrinter, setSavedPrinter] = useState<SavedPrinter | null>(null);
   const [pickerVisible, setPickerVisible] = useState(false);
@@ -63,11 +69,34 @@ export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
   useEffect(() => {
     if (visible) {
       setBluetoothStatus(null);
+      setMarkedDone(false);
       getSavedPrinter().then((p) => setSavedPrinter(p));
     }
-  }, [visible]);
+  }, [visible, bien?.id, bien?.requiere_reimpresion]);
 
   if (!visible || !bien) return null;
+
+  const isPendingReprint = Boolean(bien.requiere_reimpresion) && !markedDone;
+
+  const syncMarkPrinted = async () => {
+    if (!bien.requiere_reimpresion || markedDone) return;
+    try {
+      setMarkingPrinted(true);
+      const updated = await marcarBienImpreso(bien.id);
+      setMarkedDone(true);
+      await Promise.all([
+        dataCache.invalidate(CACHE_KEYS.BIENES),
+        dataCache.invalidate(CACHE_KEYS.DASHBOARD),
+      ]);
+      if (onMarkedPrinted) {
+        onMarkedPrinted(updated || { ...bien, requiere_reimpresion: false });
+      }
+    } catch {
+      // No interrumpir flujo de impresión si falla red
+    } finally {
+      setMarkingPrinted(false);
+    }
+  };
 
   // 1. Ejecutar impresión Bluetooth TSPL
   const executeBluetoothPrint = async (targetPrinter: SavedPrinter) => {
@@ -108,6 +137,9 @@ export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
       );
 
       setBluetoothStatus('¡Etiqueta impresa con éxito!');
+      if (bien.requiere_reimpresion && !markedDone) {
+        await syncMarkPrinted();
+      }
       setTimeout(() => {
         setBluetoothStatus(null);
       }, 3500);
@@ -141,6 +173,9 @@ export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
       setPrintingSystem(true);
       const html = await buildThermalLabelHtml(bien);
       await Print.printAsync({ html });
+      if (bien.requiere_reimpresion && !markedDone) {
+        await syncMarkPrinted();
+      }
     } catch {
       Alert.alert(
         'Impresión',
@@ -170,6 +205,9 @@ export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
         });
       } else {
         Alert.alert('Archivo generado', `Guardado en: ${uri}`);
+      }
+      if (bien.requiere_reimpresion && !markedDone) {
+        await syncMarkPrinted();
       }
     } catch {
       Alert.alert('Error', 'No se pudo generar el archivo PDF.');
@@ -313,6 +351,24 @@ export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
                     </TouchableOpacity>
                   </View>
                 </View>
+
+                {isPendingReprint && (
+                  <View style={styles.reprintBanner}>
+                    <Text style={styles.reprintBannerText}>
+                      Etiqueta pendiente de reimpresión
+                    </Text>
+                    <TouchableOpacity
+                      style={styles.reprintMarkBtn}
+                      onPress={syncMarkPrinted}
+                      disabled={markingPrinted}
+                      activeOpacity={0.8}
+                    >
+                      <Text style={styles.reprintMarkBtnText}>
+                        {markingPrinted ? 'Marcando...' : 'Marcar impresa'}
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
 
                 {/* Botones Secundarios de Respaldo */}
                 <View style={styles.secondaryActionsRow}>
@@ -678,5 +734,36 @@ const styles = StyleSheet.create({
     color: MARCONA_COLORS.slate700,
     fontSize: 12,
     fontWeight: '700',
+  },
+  reprintBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  reprintBannerText: {
+    flex: 1,
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#92400E',
+  },
+  reprintMarkBtn: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#F59E0B',
+    borderRadius: 7,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  reprintMarkBtnText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: '#B45309',
   },
 });

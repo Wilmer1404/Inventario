@@ -241,8 +241,8 @@ export default function NuevoBienScreen() {
   const loadRelacionesFresh = async () => {
     try {
       const [ofRes, trabRes] = await Promise.all([
-        apiClient.get('/oficinas'),
-        apiClient.get('/trabajadores'),
+        apiClient.get('/oficinas', { params: { _t: Date.now() } }),
+        apiClient.get('/trabajadores', { params: { _t: Date.now() } }),
       ]);
 
       if (ofRes.data.success) {
@@ -417,7 +417,15 @@ export default function NuevoBienScreen() {
         setThermalModalVisible(true);
       }
     } catch (e: any) {
-      Alert.alert('Error', e.response?.data?.message || 'Error al registrar el bien.');
+      const errors = e?.response?.data?.errors;
+      const details =
+        errors && typeof errors === 'object'
+          ? Object.values(errors).flat().join('\n')
+          : '';
+      Alert.alert(
+        'Error',
+        details || e.response?.data?.message || 'Error al registrar el bien.'
+      );
     } finally {
       setSaving(false);
     }

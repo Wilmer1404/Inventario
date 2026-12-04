@@ -92,7 +92,12 @@ export const KitsPage: React.FC = () => {
         await reloadData();
       }
     } catch (err: any) {
-      setErrorMessage(err.response?.data?.message || 'Error al guardar la vinculación del kit.');
+      const errors = err.response?.data?.errors;
+      const details =
+        errors && typeof errors === 'object'
+          ? Object.values(errors).flat().join(' · ')
+          : '';
+      setErrorMessage(details || err.response?.data?.message || 'Error al guardar la vinculación del kit.');
     } finally {
       setLoading(false);
     }

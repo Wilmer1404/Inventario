@@ -2,6 +2,7 @@ import axios, { AxiosInstance, InternalAxiosRequestConfig } from 'axios';
 import { router } from 'expo-router';
 import { authStore } from '../store/authStore';
 import { clearAllCache } from '../store/dataCache';
+import type { ApiResponse, Bien } from '../types';
 
 const rawBaseUrl = (process.env.EXPO_PUBLIC_API_URL || 'https://api-patrimonio.munimarcona.gob.pe/api/v1').trim();
 const BASE_URL = rawBaseUrl.endsWith('/') ? rawBaseUrl.slice(0, -1) : rawBaseUrl;
@@ -56,5 +57,10 @@ apiClient.interceptors.response.use(
     return Promise.reject(error);
   }
 );
+
+export const marcarBienImpreso = async (bienId: number): Promise<Bien | null> => {
+  const res = await apiClient.post<ApiResponse<Bien>>(`/bienes/${bienId}/marcar-impreso`);
+  return res.data.success ? res.data.data : null;
+};
 
 export default apiClient;

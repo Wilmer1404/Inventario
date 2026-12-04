@@ -46,9 +46,9 @@ export const CampanasReportesPage: React.FC = () => {
     try {
       setLoading(true);
       const [activaRes, listRes] = await Promise.all([
-        apiClient.get<ApiResponse<DashboardData>>('/campanas/activa'),
+        apiClient.get<ApiResponse<DashboardData>>('/campanas/activa', { params: { _t: Date.now() } }),
         apiClient.get<ApiResponse<{ items: CampanaInventario[]; meta: PaginationMeta }>>('/campanas', {
-          params: { per_page: 10, page },
+          params: { per_page: 10, page, _t: Date.now() },
         }),
       ]);
 
@@ -85,8 +85,8 @@ export const CampanasReportesPage: React.FC = () => {
         fetchCampanas(pageCampanas);
         window.dispatchEvent(new CustomEvent('campana-changed'));
       }
-    } catch {
-      alert('Error al cerrar la campaña.');
+    } catch (err: any) {
+      alert(err.response?.data?.message || 'Error al cerrar la campaña.');
     }
   };
 

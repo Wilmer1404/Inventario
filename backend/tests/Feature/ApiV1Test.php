@@ -1724,6 +1724,388 @@ class ApiV1Test extends TestCase
             'descripcion' => $texto,
         ]);
     }
+
+    public function test_inventariador_puede_actualizar_bien_cambiando_oficina_nombre_descripcion_y_trabajador(): void
+    {
+        $inventariador = User::where('rol', 'INVENTARIADOR')->first();
+        if (! $inventariador) {
+            $inventariador = User::create([
+                'name' => 'Operador Inventariador Prueba',
+                'dni' => '77665544',
+                'email' => '77665544@marcona.gob.pe',
+                'rol' => 'INVENTARIADOR',
+                'activo' => true,
+                'password' => 'password123',
+            ]);
+        }
+
+        $oficinas = Oficina::orderBy('id')->take(2)->get();
+        $this->assertGreaterThanOrEqual(2, $oficinas->count());
+        [$oficinaOrigen, $oficinaDestino] = [$oficinas[0], $oficinas[1]];
+        $this->assertNotEquals(
+            strtoupper((string) $oficinaOrigen->sigla),
+            strtoupper((string) $oficinaDestino->sigla)
+        );
+
+        $trabajadores = Trabajador::where('activo', true)->orderBy('id')->take(2)->get();
+        $this->assertGreaterThanOrEqual(2, $trabajadores->count());
+        [$trabOrigen, $trabDestino] = [$trabajadores[0], $trabajadores[1]];
+
+        $qrAnterior = strtoupper((string) $oficinaOrigen->sigla) . '-' . date('Y') . '-8801';
+        $bien = Bien::create([
+            'codigo_qr' => $qrAnterior,
+            'nombre' => 'Laptop Anterior',
+            'descripcion' => 'Descripción inicial',
+            'categoria' => 'HARDWARE DE CÓMPUTO',
+            'subcategoria' => 'LAPTOP',
+            'estado_conservacion' => 'BUENO',
+            'estado_registro' => 'ACTIVO',
+            'oficina_id' => $oficinaOrigen->id,
+            'trabajador_id' => $trabOrigen->id,
+            'requiere_reimpresion' => false,
+        ]);
+
+        $response = $this->actingAs($inventariador, 'sanctum')
+            ->putJson("/api/v1/bienes/{$bien->id}", [
+                'oficina_id' => $oficinaDestino->id,
+                'trabajador_id' => $trabDestino->id,
+                'nombre' => 'Laptop Reasignada de Área',
+                'descripcion' => 'Trasladada a nueva gerencia con cargador original',
+            ]);
+
+        $siglaDestino = strtoupper(preg_replace('/[^A-Za-z0-9]/', '', (string) $oficinaDestino->sigla));
+        $nuevoQr = $response->json('data.codigo_qr');
+
+        $response->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.oficina_id', $oficinaDestino->id)
+            ->assertJsonPath('data.oficina.id', $oficinaDestino->id)
+            ->assertJsonPath('data.oficina.nombre', $oficinaDestino->nombre)
+            ->assertJsonPath('data.oficina.sigla', $oficinaDestino->sigla)
+            ->assertJsonPath('data.trabajador_id', $trabDestino->id)
+            ->assertJsonPath('data.trabajador.id', $trabDestino->id)
+            ->assertJsonPath('data.nombre', 'Laptop Reasignada de Área')
+            ->assertJsonPath('data.descripcion', 'Trasladada a nueva gerencia con cargador original')
+            ->assertJsonPath('data.requiere_reimpresion', true)
+            ->assertJsonPath('meta.qr_regenerated', true)
+            ->assertJsonPath('meta.previous_codigo_qr', $qrAnterior)
+            ->assertJsonPath('meta.requiere_reimpresion', true);
+
+        $this->assertNotEquals($qrAnterior, $nuevoQr);
+        $this->assertStringStartsWith("{$siglaDestino}-" . date('Y') . '-', $nuevoQr);
+
+        $this->assertDatabaseHas('bienes', [
+            'id' => $bien->id,
+            'codigo_qr' => $nuevoQr,
+            'oficina_id' => $oficinaDestino->id,
+            'trabajador_id' => $trabDestino->id,
+            'nombre' => 'Laptop Reasignada de Área',
+            'descripcion' => 'Trasladada a nueva gerencia con cargador original',
+            'requiere_reimpresion' => true,
+        ]);
+
+        $this->assertDatabaseHas('historial_movimientos', [
+            'bien_id' => $bien->id,
+            'tipo_accion' => 'TRASLADO',
+        ]);
+    }
+
+    public function test_update_bien_solo_descripcion_y_marca_mantiene_codigo_qr_intacto(): void
+    {
+        $inventariador = User::where('rol', 'INVENTARIADOR')->first() ?? User::where('dni', '10000001')->first();
+        $oficina = Oficina::orderBy('id')->first();
+        $qrOriginal = strtoupper((string) $oficina->sigla) . '-' . date('Y') . '-8809';
+
+        $bien = Bien::create([
+            'codigo_qr' => $qrOriginal,
+            'nombre' => 'Monitor LED 24',
+            'descripcion' => 'Descripción previa',
+            'categoria' => 'HARDWARE DE CÓMPUTO',
+            'subcategoria' => 'MONITOR',
+            'marca' => 'LG',
+            'modelo' => '24MK430',
+            'estado_conservacion' => 'BUENO',
+            'estado_registro' => 'ACTIVO',
+            'oficina_id' => $oficina->id,
+            'requiere_reimpresion' => false,
+        ]);
+
+        $response = $this->actingAs($inventariador, 'sanctum')
+            ->putJson("/api/v1/bienes/{$bien->id}", [
+                'descripcion' => 'Pantalla 24 pulgadas IPS con cable HDMI incluido',
+                'marca' => 'DELL',
+            ]);
+
+        $response->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.codigo_qr', $qrOriginal)
+            ->assertJsonPath('data.nombre', 'Monitor LED 24')
+            ->assertJsonPath('data.descripcion', 'Pantalla 24 pulgadas IPS con cable HDMI incluido')
+            ->assertJsonPath('data.marca', 'DELL')
+            ->assertJsonPath('data.modelo', '24MK430')
+            ->assertJsonPath('data.oficina_id', $oficina->id)
+            ->assertJsonPath('data.requiere_reimpresion', false)
+            ->assertJsonPath('meta.qr_regenerated', false)
+            ->assertJsonPath('meta.previous_codigo_qr', null)
+            ->assertJsonPath('meta.requiere_reimpresion', false);
+
+        $this->assertDatabaseHas('bienes', [
+            'id' => $bien->id,
+            'codigo_qr' => $qrOriginal,
+            'marca' => 'DELL',
+            'requiere_reimpresion' => false,
+        ]);
+    }
+
+    public function test_filtro_pendientes_reimpresion_y_endpoint_marcar_impreso(): void
+    {
+        $inventariador = User::where('rol', 'INVENTARIADOR')->first();
+        if (! $inventariador) {
+            $inventariador = User::create([
+                'name' => 'Operador Impresión',
+                'dni' => '77112233',
+                'email' => '77112233@marcona.gob.pe',
+                'rol' => 'INVENTARIADOR',
+                'activo' => true,
+                'password' => 'password123',
+            ]);
+        }
+
+        $oficina = Oficina::orderBy('id')->first();
+
+        $bienPendiente = Bien::create([
+            'codigo_qr' => 'TST-2026-8810',
+            'nombre' => 'Bien Pendiente Etiqueta',
+            'categoria' => 'HARDWARE DE CÓMPUTO',
+            'subcategoria' => 'CPU',
+            'estado_conservacion' => 'BUENO',
+            'estado_registro' => 'ACTIVO',
+            'oficina_id' => $oficina->id,
+            'requiere_reimpresion' => true,
+        ]);
+
+        $bienNormal = Bien::create([
+            'codigo_qr' => 'TST-2026-8811',
+            'nombre' => 'Bien Ya Impreso',
+            'categoria' => 'HARDWARE DE CÓMPUTO',
+            'subcategoria' => 'MONITOR',
+            'estado_conservacion' => 'BUENO',
+            'estado_registro' => 'ACTIVO',
+            'oficina_id' => $oficina->id,
+            'requiere_reimpresion' => false,
+        ]);
+
+        $listRes = $this->actingAs($inventariador, 'sanctum')
+            ->getJson('/api/v1/bienes?requiere_reimpresion=1&per_page=50');
+
+        $listRes->assertStatus(200)
+            ->assertJsonPath('success', true);
+
+        $ids = collect($listRes->json('data.items'))->pluck('id')->all();
+        $this->assertContains($bienPendiente->id, $ids);
+        $this->assertNotContains($bienNormal->id, $ids);
+        $this->assertGreaterThanOrEqual(1, $listRes->json('data.pendientes_reimpresion_count'));
+
+        // Marcar como impreso limpia requiere_reimpresion a false
+        $markRes = $this->actingAs($inventariador, 'sanctum')
+            ->postJson("/api/v1/bienes/{$bienPendiente->id}/marcar-impreso");
+
+        $markRes->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.id', $bienPendiente->id)
+            ->assertJsonPath('data.requiere_reimpresion', false);
+
+        $this->assertDatabaseHas('bienes', [
+            'id' => $bienPendiente->id,
+            'requiere_reimpresion' => false,
+        ]);
+
+        // Ya no debe aparecer en el filtro ?requiere_reimpresion=1
+        $afterRes = $this->actingAs($inventariador, 'sanctum')
+            ->getJson('/api/v1/bienes?requiere_reimpresion=1&per_page=50');
+
+        $afterIds = collect($afterRes->json('data.items'))->pluck('id')->all();
+        $this->assertNotContains($bienPendiente->id, $afterIds);
+    }
+
+    public function test_update_bien_conservando_codigo_patrimonial_y_numero_serie_no_falla_por_unique(): void
+    {
+        $user = User::where('dni', '10000001')->first();
+        $oficinas = Oficina::orderBy('id')->take(2)->get();
+        [$oficinaOrigen, $oficinaDestino] = [$oficinas[0], $oficinas[1]];
+
+        $bien = Bien::create([
+            'codigo_qr' => 'TST-2026-8802',
+            'codigo_patrimonial' => '740899500123',
+            'numero_serie' => 'SN-UNIQUE-99001',
+            'nombre' => 'Impresora Multifuncional',
+            'categoria' => 'IMPRESIÓN Y ESCÁNER',
+            'subcategoria' => 'IMPRESORA',
+            'estado_conservacion' => 'BUENO',
+            'estado_registro' => 'ACTIVO',
+            'oficina_id' => $oficinaOrigen->id,
+        ]);
+
+        $response = $this->actingAs($user, 'sanctum')
+            ->putJson("/api/v1/bienes/{$bien->id}", [
+                'codigo_patrimonial' => '740899500123',
+                'numero_serie' => 'SN-UNIQUE-99001',
+                'oficina_id' => $oficinaDestino->id,
+                'observaciones' => 'Actualización conservando serie y código patrimonial',
+            ]);
+
+        $response->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.codigo_patrimonial', '740899500123')
+            ->assertJsonPath('data.numero_serie', 'SN-UNIQUE-99001')
+            ->assertJsonPath('data.oficina_id', $oficinaDestino->id)
+            ->assertJsonPath('data.oficina.id', $oficinaDestino->id);
+
+        $this->assertDatabaseHas('bienes', [
+            'id' => $bien->id,
+            'codigo_patrimonial' => '740899500123',
+            'numero_serie' => 'SN-UNIQUE-99001',
+            'oficina_id' => $oficinaDestino->id,
+        ]);
+    }
+
+    public function test_update_trabajador_cambia_oficina_id_y_retorna_relacion_actualizada(): void
+    {
+        $admin = User::where('dni', '10000001')->first();
+        $oficinas = Oficina::orderBy('id')->take(2)->get();
+        [$oficinaOrigen, $oficinaDestino] = [$oficinas[0], $oficinas[1]];
+
+        $trabajador = Trabajador::create([
+            'dni' => '88776655',
+            'nombre_completo' => 'Carlos Mendoza Prueba',
+            'cargo' => 'Analista de Patrimonio',
+            'oficina_id' => $oficinaOrigen->id,
+            'activo' => true,
+        ]);
+
+        $response = $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/trabajadores/{$trabajador->id}", [
+                'dni' => '88776655',
+                'nombre_completo' => 'Carlos Mendoza Prueba',
+                'cargo' => 'Coordinador de Área',
+                'oficina_id' => $oficinaDestino->id,
+            ]);
+
+        $response->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.oficina_id', $oficinaDestino->id)
+            ->assertJsonPath('data.oficina.id', $oficinaDestino->id)
+            ->assertJsonPath('data.oficina.nombre', $oficinaDestino->nombre)
+            ->assertJsonPath('data.cargo', 'Coordinador de Área');
+
+        $this->assertDatabaseHas('trabajadores', [
+            'id' => $trabajador->id,
+            'oficina_id' => $oficinaDestino->id,
+            'cargo' => 'Coordinador de Área',
+        ]);
+    }
+
+    public function test_crud_completo_store_update_destroy_en_oficinas_trabajadores_y_bienes(): void
+    {
+        $admin = User::where('dni', '10000001')->first();
+
+        // 1. CRUD Oficinas: store -> update (mismo código en minúscula normalizado) -> destroy
+        $ofStore = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/oficinas', [
+                'nombre' => 'Oficina Temporal de Auditoría CRUD',
+                'sigla' => 'OAC',
+                'codigo' => 'OF-OAC-99',
+                'gerencia' => 'GERENCIA MUNICIPAL',
+                'subgerencia' => 'SUBGERENCIA DE AUDITORÍA CRUD',
+            ]);
+
+        $ofStore->assertStatus(201)->assertJsonPath('success', true);
+        $oficinaId = $ofStore->json('data.id');
+
+        $ofUpdate = $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/oficinas/{$oficinaId}", [
+                'codigo' => 'of-oac-99',
+                'nombre' => 'Oficina Temporal de Auditoría Actualizada',
+                'sigla' => 'oac',
+                'gerencia' => 'GERENCIA MUNICIPAL',
+                'subgerencia' => 'SUBGERENCIA DE CONTROL CRUD',
+            ]);
+
+        $ofUpdate->assertStatus(200)
+            ->assertJsonPath('data.codigo', 'OF-OAC-99')
+            ->assertJsonPath('data.sigla', 'OAC')
+            ->assertJsonPath('data.nombre', 'Oficina Temporal de Auditoría Actualizada');
+
+        // 2. CRUD Trabajadores: store -> update -> destroy
+        $trabStore = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/trabajadores', [
+                'dni' => '99887766',
+                'nombre_completo' => 'Lucía Torres CRUD',
+                'cargo' => 'Asistente Administrativo',
+                'oficina_id' => $oficinaId,
+            ]);
+
+        $trabStore->assertStatus(201)->assertJsonPath('success', true);
+        $trabajadorId = $trabStore->json('data.id');
+
+        $trabUpdate = $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/trabajadores/{$trabajadorId}", [
+                'dni' => '99887766',
+                'nombre_completo' => 'Lucía Torres Actualizada',
+                'cargo' => 'Especialista Administrativo',
+                'oficina_id' => $oficinaId,
+            ]);
+
+        $trabUpdate->assertStatus(200)
+            ->assertJsonPath('data.nombre_completo', 'Lucía Torres Actualizada');
+
+        // 3. CRUD Bienes: store -> update -> destroy
+        $bienStore = $this->actingAs($admin, 'sanctum')
+            ->postJson('/api/v1/bienes', [
+                'nombre' => 'Escritorio CRUD Temporal',
+                'categoria' => 'MOBILIARIO DE OFICINA',
+                'subcategoria' => 'ESCRITORIO',
+                'oficina_id' => $oficinaId,
+                'trabajador_id' => $trabajadorId,
+            ]);
+
+        $bienStore->assertStatus(201)->assertJsonPath('success', true);
+        $bienId = $bienStore->json('data.id');
+
+        $bienUpdate = $this->actingAs($admin, 'sanctum')
+            ->putJson("/api/v1/bienes/{$bienId}", [
+                'nombre' => 'Escritorio CRUD Editado',
+                'trabajador_id' => null,
+            ]);
+
+        $bienUpdate->assertStatus(200)
+            ->assertJsonPath('data.nombre', 'Escritorio CRUD Editado')
+            ->assertJsonPath('data.trabajador_id', null);
+
+        // Oficina con bienes no debe poder eliminarse (422)
+        $this->actingAs($admin, 'sanctum')
+            ->deleteJson("/api/v1/oficinas/{$oficinaId}")
+            ->assertStatus(422);
+
+        // Eliminar bien -> trabajador -> oficina en orden limpio
+        $this->actingAs($admin, 'sanctum')
+            ->deleteJson("/api/v1/bienes/{$bienId}")
+            ->assertStatus(200)
+            ->assertJsonPath('success', true);
+        $this->assertDatabaseMissing('bienes', ['id' => $bienId]);
+
+        $this->actingAs($admin, 'sanctum')
+            ->deleteJson("/api/v1/trabajadores/{$trabajadorId}")
+            ->assertStatus(200)
+            ->assertJsonPath('success', true);
+        $this->assertDatabaseMissing('trabajadores', ['id' => $trabajadorId]);
+
+        $this->actingAs($admin, 'sanctum')
+            ->deleteJson("/api/v1/oficinas/{$oficinaId}")
+            ->assertStatus(200)
+            ->assertJsonPath('success', true);
+        $this->assertDatabaseMissing('oficinas', ['id' => $oficinaId]);
+    }
 }
 
 

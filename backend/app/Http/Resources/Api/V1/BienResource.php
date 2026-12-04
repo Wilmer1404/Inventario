@@ -138,6 +138,7 @@ class BienResource extends JsonResource
             }),
             'foto_url' => $this->formatFotoUrl($this->foto_url),
             'observaciones' => $this->observaciones,
+            'requiere_reimpresion' => (bool) $this->requiere_reimpresion,
             'oficina_id' => $this->oficina_id,
             'oficina' => $this->whenLoaded('oficina', function () {
                 return $this->oficina ? [

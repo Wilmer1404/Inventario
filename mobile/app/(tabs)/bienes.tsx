@@ -13,7 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, useFocusEffect } from 'expo-router';
-import { Search, ChevronDown, Building, PackageOpen, Plus } from 'lucide-react-native';
+import { Search, ChevronDown, Building, PackageOpen, Plus, Printer } from 'lucide-react-native';
 import apiClient from '../../src/services/apiClient';
 import { BienThumbnail } from '../../src/components/BienThumbnail';
 import { Bien, Oficina, EstadoInventario } from '../../src/types';
@@ -34,6 +34,8 @@ export default function BienesScreen() {
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [estadoFilter, setEstadoFilter] = useState<'TODOS' | EstadoInventario>('TODOS');
+  const [onlyPendingReprint, setOnlyPendingReprint] = useState(false);
+  const [pendientesReimpresionCount, setPendientesReimpresionCount] = useState(0);
   const [selectedOficina, setSelectedOficina] = useState<Oficina | null>(null);
   const [oficinas, setOficinas] = useState<Oficina[]>([]);
   const [oficinaModalVisible, setOficinaModalVisible] = useState(false);
@@ -57,7 +59,7 @@ export default function BienesScreen() {
       if (cached?.data) {
         setOficinas(cached.data);
       }
-      const res = await apiClient.get('/oficinas');
+      const res = await apiClient.get('/oficinas', { params: { _t: Date.now() } });
       if (res.data.success) {
         const fresh: Oficina[] = Array.isArray(res.data.data) ? res.data.data : [];
         setOficinas(fresh);
@@ -80,7 +82,14 @@ export default function BienesScreen() {
       const isFirstPage = targetPage === 1;
 
       // Caché instantáneo en primera carga sin filtros (SWR sin bloqueo de revalidación)
-      if (isFirstPage && !debouncedSearch && !selectedOficina && estadoFilter === 'TODOS' && !append) {
+      if (
+        isFirstPage &&
+        !debouncedSearch &&
+        !selectedOficina &&
+        estadoFilter === 'TODOS' &&
+        !onlyPendingReprint &&
+        !append
+      ) {
         const cached = await dataCache.get<{ items: Bien[]; total: number }>(CACHE_KEYS.BIENES);
         if (cached?.data) {
           setBienes(cached.data.items);
@@ -99,6 +108,7 @@ export default function BienesScreen() {
         const params: any = {
           page: targetPage,
           per_page: 25,
+          _t: Date.now(),
         };
 
         if (debouncedSearch.trim()) {
@@ -113,18 +123,25 @@ export default function BienesScreen() {
           params.estado_inventario = estadoFilter;
         }
 
+        if (onlyPendingReprint) {
+          params.requiere_reimpresion = 1;
+        }
+
         const res = await apiClient.get('/bienes', { params });
         if (res.data.success) {
           const items: Bien[] = Array.isArray(res.data.data?.items) ? res.data.data.items : [];
           const total: number =
             res.data.data?.pagination?.total ?? items.length;
+          if (typeof res.data.data?.pendientes_reimpresion_count === 'number') {
+            setPendientesReimpresionCount(res.data.data.pendientes_reimpresion_count);
+          }
 
           if (append) {
             setBienes((prev) => [...prev, ...items]);
           } else {
             setBienes(items);
             // Guardar en caché si es listado base (incluso si está vacío)
-            if (!debouncedSearch && !selectedOficina && estadoFilter === 'TODOS') {
+            if (!debouncedSearch && !selectedOficina && estadoFilter === 'TODOS' && !onlyPendingReprint) {
               dataCache.set(CACHE_KEYS.BIENES, { items, total }, DEFAULT_TTLS.BIENES);
             }
           }
@@ -140,12 +157,12 @@ export default function BienesScreen() {
         setLoadingMore(false);
       }
     },
-    [debouncedSearch, selectedOficina, estadoFilter, bienes.length]
+    [debouncedSearch, selectedOficina, estadoFilter, onlyPendingReprint, bienes.length]
   );
 
   useEffect(() => {
     fetchBienes(1, false);
-  }, [debouncedSearch, selectedOficina, estadoFilter]);
+  }, [debouncedSearch, selectedOficina, estadoFilter, onlyPendingReprint]);
 
   useFocusEffect(
     useCallback(() => {
@@ -169,9 +186,17 @@ export default function BienesScreen() {
         onPress={() => router.push(`/bien/${encodeURIComponent(item.codigo_qr)}`)}
         activeOpacity={0.85}
       >
-        {/* Cabecera Tarjeta: QR a la izquierda, Badge a la derecha */}
+        {/* Cabecera Tarjeta: QR + badge Reimprimir a la izquierda, Badge estado a la derecha */}
         <View style={styles.cardHeader}>
-          <Text style={styles.qrBadge}>{item.codigo_qr}</Text>
+          <View style={styles.cardHeaderLeft}>
+            <Text style={styles.qrBadge}>{item.codigo_qr}</Text>
+            {Boolean(item.requiere_reimpresion) && (
+              <View style={styles.reprintBadge}>
+                <Printer size={10} color="#B45309" />
+                <Text style={styles.reprintBadgeText}>Reimprimir</Text>
+              </View>
+            )}
+          </View>
 
           <View
             style={[
@@ -296,6 +321,36 @@ export default function BienesScreen() {
                 </TouchableOpacity>
               );
             })}
+            <TouchableOpacity
+              style={[
+                styles.chip,
+                onlyPendingReprint ? styles.chipReprintActive : styles.chipReprintInactive,
+              ]}
+              onPress={() => {
+                setOnlyPendingReprint((prev) => !prev);
+                setPage(1);
+              }}
+              activeOpacity={0.8}
+            >
+              <View style={styles.chipReprintRow}>
+                <Printer
+                  size={12}
+                  color={onlyPendingReprint ? '#FFFFFF' : '#B45309'}
+                />
+                <Text
+                  style={[
+                    styles.chipText,
+                    onlyPendingReprint
+                      ? styles.chipTextActive
+                      : styles.chipReprintTextInactive,
+                  ]}
+                >
+                  {pendientesReimpresionCount > 0
+                    ? `Pendientes de reimprimir (${pendientesReimpresionCount})`
+                    : 'Pendientes de reimprimir'}
+                </Text>
+              </View>
+            </TouchableOpacity>
           </ScrollView>
         </View>
 
@@ -777,5 +832,44 @@ const styles = StyleSheet.create({
   officeOptionTextActive: {
     color: MARCONA_COLORS.blue,
     fontWeight: '800',
+  },
+  cardHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+    flexWrap: 'wrap',
+  },
+  reprintBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+    borderRadius: 999,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  reprintBadgeText: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: '#B45309',
+  },
+  chipReprintActive: {
+    backgroundColor: '#D97706',
+    borderColor: '#D97706',
+  },
+  chipReprintInactive: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FCD34D',
+  },
+  chipReprintRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  chipReprintTextInactive: {
+    color: '#B45309',
   },
 });

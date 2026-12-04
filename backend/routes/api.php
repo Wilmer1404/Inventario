@@ -42,6 +42,7 @@ Route::prefix('v1')->group(function () {
         // Bienes patrimoniales y escaneo QR (ADMIN e INVENTARIADOR)
         Route::get('/bienes/qr/{codigo_qr}', [BienController::class, 'showByQr']);
         Route::post('/bienes/{bien}/foto', [BienController::class, 'subirFoto']);
+        Route::post('/bienes/{bien}/marcar-impreso', [BienController::class, 'marcarImpreso']);
         Route::apiResource('bienes', BienController::class)->except(['destroy'])->parameters(['bienes' => 'bien']);
 
         // Vinculación y gestión de Kits de trabajo (ADMIN e INVENTARIADOR)
@@ -90,11 +91,13 @@ Route::prefix('v1')->group(function () {
             // Escritura y modificaciones en Oficinas
             Route::post('/oficinas', [OficinaController::class, 'store']);
             Route::put('/oficinas/{oficina}', [OficinaController::class, 'update']);
+            Route::delete('/oficinas/{oficina}', [OficinaController::class, 'destroy']);
 
             // Escritura y modificaciones en Trabajadores
             Route::post('/trabajadores', [TrabajadorController::class, 'store']);
             Route::put('/trabajadores/{trabajador}', [TrabajadorController::class, 'update']);
             Route::patch('/trabajadores/{trabajador}/baja', [TrabajadorController::class, 'baja']);
+            Route::delete('/trabajadores/{trabajador}', [TrabajadorController::class, 'destroy']);
 
             // Eliminación y baja de Bienes
             Route::delete('/bienes/{bien}', [BienController::class, 'destroy']);

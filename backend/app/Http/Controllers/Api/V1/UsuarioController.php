@@ -60,12 +60,14 @@ class UsuarioController extends Controller
                 ],
             ];
 
-            return $this->successResponse($data, 'Listado de usuarios recuperado.');
+            return $this->successResponse($data, 'Listado de usuarios recuperado.')
+                ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
         }
 
         $usuarios = $query->get();
 
-        return $this->successResponse(UsuarioResource::collection($usuarios), 'Listado de usuarios recuperado.');
+        return $this->successResponse(UsuarioResource::collection($usuarios), 'Listado de usuarios recuperado.')
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
     /**
@@ -112,6 +114,12 @@ class UsuarioController extends Controller
             return $this->errorResponse('No puedes quitarte el rol de Administrador a tu propia cuenta.', 422);
         }
 
+        $request->merge([
+            'name' => is_string($request->input('name')) ? trim($request->input('name')) : $request->input('name'),
+            'dni' => is_string($request->input('dni')) ? trim($request->input('dni')) : $request->input('dni'),
+            'email' => is_string($request->input('email')) ? (trim($request->input('email')) === '' ? null : trim($request->input('email'))) : $request->input('email'),
+        ]);
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:150'],
             'dni' => ['required', 'digits:8', Rule::unique('users', 'dni')->ignore($usuario->id)],
@@ -134,7 +142,8 @@ class UsuarioController extends Controller
             'rol' => strtoupper($validated['rol']),
         ]);
 
-        return $this->successResponse(new UsuarioResource($usuario->fresh()), 'Usuario actualizado exitosamente.');
+        return $this->successResponse(new UsuarioResource($usuario->fresh()), 'Usuario actualizado exitosamente.')
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
     /**

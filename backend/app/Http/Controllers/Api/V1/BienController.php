@@ -81,6 +81,11 @@ class BienController extends Controller
             $query->where('subcategoria', trim($request->input('subcategoria')));
         }
 
+        // Filtro de bienes pendientes de reimprimir etiqueta
+        if ($request->filled('requiere_reimpresion') && filter_var($request->input('requiere_reimpresion'), FILTER_VALIDATE_BOOLEAN)) {
+            $query->where('requiere_reimpresion', true);
+        }
+
         // Campaña activa para filtros de inventario y resolución de estados
         $campanaActiva = BienResource::getCampanaActiva();
 
@@ -144,10 +149,15 @@ class BienController extends Controller
             'to' => $bienes->lastItem() ?? 0,
         ];
 
+        $pendientesReimpresionCount = Bien::where('estado_registro', 'ACTIVO')
+            ->where('requiere_reimpresion', true)
+            ->count();
+
         return $this->successResponse([
             'items' => BienResource::collection($bienes),
             'pagination' => $paginationData,
             'meta' => $paginationData,
+            'pendientes_reimpresion_count' => $pendientesReimpresionCount,
         ], 'Listado de bienes obtenido.')
         ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
@@ -211,10 +221,11 @@ class BienController extends Controller
             ]);
         });
 
-        $bien->load(['oficina', 'usuarioBaja']);
-        $this->hydrateBienDetalle($bien);
+        $bien->refresh();
+        $this->hydrateBienDetalle($bien, true);
 
-        return $this->successResponse(new BienResource($bien), 'Bien patrimonial dado de baja exitosamente.');
+        return $this->successResponse(new BienResource($bien), 'Bien patrimonial dado de baja exitosamente.')
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
     /**
@@ -233,59 +244,17 @@ class BienController extends Controller
             if ($codigoQr !== '') {
                 $validated['codigo_qr'] = strtoupper($codigoQr);
             } else {
-                $sigla = 'MDM';
-                if (! empty($validated['oficina_id'])) {
-                    $oficina = Oficina::find($validated['oficina_id']);
-                    if ($oficina) {
-                        $siglaLimpia = preg_replace('/[^A-Za-z0-9]/', '', (string) $oficina->sigla);
-                        if (! empty($siglaLimpia)) {
-                            $sigla = strtoupper($siglaLimpia);
-                        }
-                    }
-                }
-
-                $anio = now()->format('Y');
-                $prefix = "{$sigla}-{$anio}-";
-
-                // Bloquear y consultar códigos existentes con ese prefijo
-                $codigosExistentes = Bien::where('codigo_qr', 'like', "{$prefix}%")
-                    ->lockForUpdate()
-                    ->pluck('codigo_qr');
-
-                $maxCorrelativo = 0;
-                foreach ($codigosExistentes as $codigo) {
-                    $partes = explode('-', (string) $codigo);
-                    $ultimo = end($partes);
-                    if (is_numeric($ultimo)) {
-                        $num = (int) $ultimo;
-                        if ($num > $maxCorrelativo) {
-                            $maxCorrelativo = $num;
-                        }
-                    }
-                }
-
-                $next = $maxCorrelativo + 1;
-                $generatedCode = $prefix . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
-
-                while (Bien::where('codigo_qr', $generatedCode)->exists()) {
-                    $next++;
-                    $generatedCode = $prefix . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
-                }
-
-                $validated['codigo_qr'] = $generatedCode;
+                $oficinaId = ! empty($validated['oficina_id']) ? (int) $validated['oficina_id'] : null;
+                $validated['codigo_qr'] = $this->generarSiguienteCodigoQr($oficinaId);
             }
 
             return Bien::create($validated);
         });
 
-        $bien->load([
-            'oficina:id,codigo,nombre,sigla,gerencia,subgerencia',
-            'trabajador:id,dni,nombre_completo,cargo,oficina_id',
-            'usuarioBaja:id,name',
-        ]);
-        $this->hydrateBienDetalle($bien);
+        $this->hydrateBienDetalle($bien, true);
 
-        return $this->successResponse(new BienResource($bien), 'Bien patrimonial registrado exitosamente.', 201);
+        return $this->successResponse(new BienResource($bien), 'Bien patrimonial registrado exitosamente.', 201)
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
     /**
@@ -324,8 +293,13 @@ class BienController extends Controller
             }
         }
         foreach (['oficina_id', 'trabajador_id'] as $idField) {
-            if ($request->has($idField) && $request->input($idField) === '') {
-                $normalize[$idField] = null;
+            if ($request->has($idField)) {
+                $rawVal = $request->input($idField);
+                if ($rawVal === '' || $rawVal === 0 || $rawVal === '0' || $rawVal === null) {
+                    $normalize[$idField] = null;
+                } elseif (is_numeric($rawVal)) {
+                    $normalize[$idField] = (int) $rawVal;
+                }
             }
         }
         if ($request->has('especificaciones') && is_array($request->input('especificaciones'))) {
@@ -354,10 +328,11 @@ class BienController extends Controller
             'modelo' => ['nullable', 'string', 'max:120'],
             'numero_serie' => ['nullable', 'string', 'max:100'],
             'estado_conservacion' => ['nullable', 'in:BUENO,REGULAR,MALO,EN_REPARACION,BAJA'],
-            'oficina_id' => ['nullable', 'exists:oficinas,id'],
-            'trabajador_id' => ['nullable', 'exists:trabajadores,id'],
+            'oficina_id' => ['nullable', 'integer', 'exists:oficinas,id'],
+            'trabajador_id' => ['nullable', 'integer', 'exists:trabajadores,id'],
             'foto_url' => ['nullable', 'string'],
             'observaciones' => ['nullable', 'string'],
+            'requiere_reimpresion' => ['nullable', 'boolean'],
         ]);
 
         if (array_key_exists('estado_conservacion', $validated) && empty($validated['estado_conservacion'])) {
@@ -368,11 +343,188 @@ class BienController extends Controller
             $validated['especificaciones'] = Bien::normalizeEspecificaciones($validated['especificaciones']);
         }
 
-        $bien->update($validated);
+        $explicitReimpresion = array_key_exists('requiere_reimpresion', $validated) && $validated['requiere_reimpresion'] !== null
+            ? (bool) $validated['requiere_reimpresion']
+            : null;
 
-        $this->hydrateBienDetalle($bien);
+        $qrRegenerated = false;
+        $previousCodigoQr = (string) $bien->codigo_qr;
 
-        return $this->successResponse(new BienResource($bien), 'Bien patrimonial actualizado exitosamente.');
+        DB::transaction(function () use (
+            $request,
+            $bien,
+            &$validated,
+            $explicitReimpresion,
+            &$qrRegenerated,
+            $previousCodigoQr
+        ) {
+            $previousOficinaId = $bien->oficina_id !== null ? (int) $bien->oficina_id : null;
+            $previousNombre = $bien->nombre;
+            $previousCategoria = $bien->categoria;
+            $previousSubcategoria = $bien->subcategoria;
+            $previousTrabajadorId = $bien->trabajador_id !== null ? (int) $bien->trabajador_id : null;
+
+            $oficinaFieldSent = array_key_exists('oficina_id', $validated);
+            $newOficinaId = $oficinaFieldSent
+                ? ($validated['oficina_id'] !== null ? (int) $validated['oficina_id'] : null)
+                : $previousOficinaId;
+            $oficinaChanged = $oficinaFieldSent && ($newOficinaId !== $previousOficinaId);
+
+            if ($oficinaChanged) {
+                $oldSigla = $this->resolverSiglaActualBien($previousOficinaId, $previousCodigoQr);
+                $newSigla = $this->resolverSiglaOficina($newOficinaId);
+
+                if ($newSigla !== $oldSigla) {
+                    $validated['codigo_qr'] = $this->generarSiguienteCodigoQr($newOficinaId, $bien->id);
+                    $qrRegenerated = true;
+                }
+            }
+
+            $nombreChanged = array_key_exists('nombre', $validated) && ($validated['nombre'] !== $previousNombre);
+            $categoriaChanged = array_key_exists('categoria', $validated) && ($validated['categoria'] !== $previousCategoria);
+            $subcategoriaChanged = array_key_exists('subcategoria', $validated) && ($validated['subcategoria'] !== $previousSubcategoria);
+
+            $labelDataChanged = $oficinaChanged || $qrRegenerated || $nombreChanged || $categoriaChanged || $subcategoriaChanged;
+
+            if ($explicitReimpresion !== null) {
+                $validated['requiere_reimpresion'] = $explicitReimpresion;
+            } elseif ($labelDataChanged) {
+                $validated['requiere_reimpresion'] = true;
+            } else {
+                unset($validated['requiere_reimpresion']);
+            }
+
+            $bien->update($validated);
+
+            // Registrar trazabilidad en historial cuando hay traslado de oficina o cambio de código QR
+            if ($oficinaChanged || $qrRegenerated) {
+                $ofAnterior = $previousOficinaId ? Oficina::find($previousOficinaId) : null;
+                $ofNueva = $newOficinaId ? Oficina::find($newOficinaId) : null;
+
+                $labelAnterior = $ofAnterior ? "{$ofAnterior->nombre} [{$ofAnterior->sigla}]" : 'Sin oficina (MDM)';
+                $labelNueva = $ofNueva ? "{$ofNueva->nombre} [{$ofNueva->sigla}]" : 'Sin oficina (MDM)';
+
+                $detalle = "Cambio de área: {$labelAnterior} → {$labelNueva}";
+                if ($qrRegenerated) {
+                    $detalle .= " · QR anterior: {$previousCodigoQr} → Nuevo QR: {$bien->codigo_qr}";
+                }
+
+                HistorialMovimiento::create([
+                    'bien_id' => $bien->id,
+                    'trabajador_anterior_id' => $previousTrabajadorId,
+                    'trabajador_nuevo_id' => $bien->trabajador_id,
+                    'user_id' => $request->user()->id,
+                    'tipo_accion' => 'TRASLADO',
+                    'detalle' => $detalle,
+                ]);
+            }
+        });
+
+        $bien->refresh();
+        $this->hydrateBienDetalle($bien, true);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Bien patrimonial actualizado exitosamente.',
+            'data' => new BienResource($bien),
+            'meta' => [
+                'qr_regenerated' => $qrRegenerated,
+                'previous_codigo_qr' => $qrRegenerated ? $previousCodigoQr : null,
+                'requiere_reimpresion' => (bool) $bien->requiere_reimpresion,
+            ],
+        ], 200)->header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    }
+
+    /**
+     * Marcar la etiqueta térmica de un bien como ya impresa (requiere_reimpresion = false).
+     */
+    public function marcarImpreso(Bien $bien): JsonResponse
+    {
+        $bien->requiere_reimpresion = false;
+        $bien->save();
+
+        $bien->refresh();
+        $this->hydrateBienDetalle($bien, true);
+
+        return $this->successResponse(new BienResource($bien), 'Etiqueta marcada como impresa.')
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    }
+
+    /**
+     * Resuelve la sigla institucional normalizada de una oficina (o MDM si no existe).
+     */
+    protected function resolverSiglaOficina(?int $oficinaId): string
+    {
+        if (! $oficinaId) {
+            return 'MDM';
+        }
+
+        $oficina = Oficina::find($oficinaId);
+        if (! $oficina) {
+            return 'MDM';
+        }
+
+        $siglaLimpia = preg_replace('/[^A-Za-z0-9]/', '', (string) $oficina->sigla);
+
+        return ! empty($siglaLimpia) ? strtoupper($siglaLimpia) : 'MDM';
+    }
+
+    /**
+     * Obtiene la sigla previa de un bien usando su oficina anterior o el prefijo del QR actual.
+     */
+    protected function resolverSiglaActualBien(?int $oficinaId, string $codigoQr): string
+    {
+        if ($oficinaId) {
+            return $this->resolverSiglaOficina($oficinaId);
+        }
+
+        $partes = explode('-', trim($codigoQr));
+        $prefijo = preg_replace('/[^A-Za-z0-9]/', '', (string) ($partes[0] ?? ''));
+
+        return ! empty($prefijo) ? strtoupper($prefijo) : 'MDM';
+    }
+
+    /**
+     * Genera de forma atómica el siguiente código QR correlativo libre para la sigla de la oficina.
+     */
+    protected function generarSiguienteCodigoQr(?int $oficinaId, ?int $ignorarBienId = null): string
+    {
+        $sigla = $this->resolverSiglaOficina($oficinaId);
+        $anio = now()->format('Y');
+        $prefix = "{$sigla}-{$anio}-";
+
+        $query = Bien::where('codigo_qr', 'like', "{$prefix}%");
+        if ($ignorarBienId) {
+            $query->where('id', '!=', $ignorarBienId);
+        }
+
+        $codigosExistentes = $query->lockForUpdate()->pluck('codigo_qr');
+
+        $maxCorrelativo = 0;
+        foreach ($codigosExistentes as $codigo) {
+            $partes = explode('-', (string) $codigo);
+            $ultimo = end($partes);
+            if (is_numeric($ultimo)) {
+                $num = (int) $ultimo;
+                if ($num > $maxCorrelativo) {
+                    $maxCorrelativo = $num;
+                }
+            }
+        }
+
+        $next = $maxCorrelativo + 1;
+        $generatedCode = $prefix . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
+
+        while (
+            Bien::where('codigo_qr', $generatedCode)
+                ->when($ignorarBienId, fn ($q) => $q->where('id', '!=', $ignorarBienId))
+                ->exists()
+        ) {
+            $next++;
+            $generatedCode = $prefix . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
+        }
+
+        return $generatedCode;
     }
 
     /**
@@ -398,7 +550,8 @@ class BienController extends Controller
 
         $bien->delete();
 
-        return $this->successResponse(null, 'Bien patrimonial eliminado exitosamente.');
+        return $this->successResponse(null, 'Bien patrimonial eliminado exitosamente.')
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
     /**
@@ -512,21 +665,23 @@ class BienController extends Controller
             Storage::disk('public')->delete($rutaAnterior);
         }
 
-        $this->hydrateBienDetalle($bien);
+        $bien->refresh();
+        $this->hydrateBienDetalle($bien, true);
 
         return $this->successResponse([
             'foto_url' => $fotoUrl,
             'bien' => new BienResource($bien),
-        ], 'Foto del bien subida y actualizada exitosamente.');
+        ], 'Foto del bien subida y actualizada exitosamente.')
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
     /**
      * Helper de alto rendimiento: carga en un máximo de 3-4 consultas SQL
      * las relaciones, verificación activa y otros bienes vinculados al responsable.
      */
-    protected function hydrateBienDetalle(Bien $bien): void
+    protected function hydrateBienDetalle(Bien $bien, bool $forceReload = false): void
     {
-        if (! $bien->relationLoaded('oficina') || ! $bien->relationLoaded('trabajador') || ! $bien->relationLoaded('usuarioBaja')) {
+        if ($forceReload || ! $bien->relationLoaded('oficina') || ! $bien->relationLoaded('trabajador') || ! $bien->relationLoaded('usuarioBaja')) {
             $bien->load([
                 'oficina:id,codigo,nombre,sigla,gerencia,subgerencia',
                 'trabajador:id,dni,nombre_completo,cargo,oficina_id',

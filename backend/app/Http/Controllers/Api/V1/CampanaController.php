@@ -65,7 +65,8 @@ class CampanaController extends Controller
                     'from' => $paginated->firstItem() ?? 0,
                     'to' => $paginated->lastItem() ?? 0,
                 ],
-            ], 'Listado de campañas obtenido.');
+            ], 'Listado de campañas obtenido.')
+                ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
         }
 
         $campanas = $query->get();
@@ -203,7 +204,8 @@ class CampanaController extends Controller
             'porcentaje_avance' => $porcentajeAvance,
             'avance_por_oficina' => $avancePorOficina,
             'escaneos_recientes' => $escaneosRecientes,
-        ], 'Campaña de inventario activa recuperada exitosamente.');
+        ], 'Campaña de inventario activa recuperada exitosamente.')
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
     }
 
     /**

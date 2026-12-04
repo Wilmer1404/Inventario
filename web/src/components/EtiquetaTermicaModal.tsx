@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
-import { X, Printer, FileDown, CheckCircle2 } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, Printer, FileDown, CheckCircle2, Check } from 'lucide-react';
 import type { Bien } from '../types';
 import { getEtiquetaComponenteLabel } from '../constants/categorias';
+import { marcarBienImpreso } from '../services/apiClient';
 import { EtiquetaPatrimonialCanvas } from './EtiquetaPatrimonialCanvas';
 import {
   printThermalLabel,
@@ -19,24 +20,56 @@ interface EtiquetaTermicaModalProps {
   isOpen: boolean;
   onClose: () => void;
   bien: Bien | null;
+  onPrinted?: (updatedBien: Bien) => void;
 }
 
 export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
   isOpen,
   onClose,
   bien,
+  onPrinted,
 }) => {
   const [canvasInstance, setCanvasInstance] = useState<HTMLCanvasElement | null>(null);
   const [printSuccess, setPrintSuccess] = useState(false);
+  const [markingPrinted, setMarkingPrinted] = useState(false);
+  const [markedDone, setMarkedDone] = useState(false);
   const [calibration, setCalibration] = useState<ThermalCalibration>(getThermalCalibration());
 
+  useEffect(() => {
+    setMarkedDone(false);
+    setPrintSuccess(false);
+  }, [bien?.id, bien?.requiere_reimpresion, isOpen]);
+
   if (!isOpen || !bien) return null;
+
+  const isPendingReprint = Boolean(bien.requiere_reimpresion) && !markedDone;
+
+  const syncMarkPrinted = async () => {
+    if (!bien.requiere_reimpresion || markedDone) return;
+    try {
+      setMarkingPrinted(true);
+      const updated = await marcarBienImpreso(bien.id);
+      setMarkedDone(true);
+      if (updated && onPrinted) {
+        onPrinted(updated);
+      } else if (onPrinted) {
+        onPrinted({ ...bien, requiere_reimpresion: false });
+      }
+    } catch {
+      // No bloquear la impresión si falla la sincronización en segundo plano
+    } finally {
+      setMarkingPrinted(false);
+    }
+  };
 
   const handlePrint = () => {
     if (!canvasInstance) return;
     printThermalLabel(canvasInstance, calibration);
     setPrintSuccess(true);
     setTimeout(() => setPrintSuccess(false), 3000);
+    if (bien.requiere_reimpresion && !markedDone) {
+      void syncMarkPrinted();
+    }
   };
 
   const handleDownload = () => {
@@ -137,6 +170,23 @@ export const EtiquetaTermicaModal: React.FC<EtiquetaTermicaModalProps> = ({
             <div className="flex items-center gap-2 p-2.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-xs font-semibold">
               <CheckCircle2 size={16} className="text-emerald-600" />
               <span>Diálogo de impresión térmica enviado al navegador.</span>
+            </div>
+          )}
+
+          {isPendingReprint && (
+            <div className="flex items-center justify-between gap-2 px-3 py-2 bg-amber-50 border border-amber-200 text-amber-900 rounded-lg text-[11px]">
+              <span className="font-medium">
+                Este bien tiene etiqueta pendiente de reimprimir.
+              </span>
+              <button
+                type="button"
+                disabled={markingPrinted}
+                onClick={syncMarkPrinted}
+                className="inline-flex items-center gap-1 px-2.5 py-1 bg-white hover:bg-amber-100 text-amber-800 border border-amber-300 rounded-md font-bold shrink-0 transition-colors disabled:opacity-50"
+              >
+                <Check size={12} />
+                <span>{markingPrinted ? 'Marcando...' : 'Marcar como impresa'}</span>
+              </button>
             </div>
           )}
         </div>

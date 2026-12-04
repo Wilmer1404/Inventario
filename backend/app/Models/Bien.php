@@ -34,6 +34,7 @@ class Bien extends Model
         'trabajador_id',
         'foto_url',
         'observaciones',
+        'requiere_reimpresion',
     ];
 
     protected function casts(): array
@@ -41,6 +42,7 @@ class Bien extends Model
         return [
             'fecha_baja' => 'datetime',
             'especificaciones' => 'array',
+            'requiere_reimpresion' => 'boolean',
         ];
     }
 

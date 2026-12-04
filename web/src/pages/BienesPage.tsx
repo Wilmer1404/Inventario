@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import apiClient from '../services/apiClient';
-import type { ApiResponse, Bien, Oficina, PaginationMeta, EstadoConservacion } from '../types';
+import type { ApiResponse, Bien, Oficina, Trabajador, PaginationMeta, EstadoConservacion } from '../types';
 import TablePagination from '../components/TablePagination';
 import exportService from '../utils/exportService';
 import { compressImageFile } from '../utils/imageCompressor';
@@ -54,11 +54,14 @@ export const BienesPage: React.FC = () => {
   const [selectedEstado, setSelectedEstado] = useState<string>('TODOS');
   const [selectedConservacion, setSelectedConservacion] = useState<string>('TODOS');
   const [selectedCategoria, setSelectedCategoria] = useState<string>('TODOS');
+  const [onlyPendingReprint, setOnlyPendingReprint] = useState<boolean>(false);
+  const [pendientesReimpresionCount, setPendientesReimpresionCount] = useState<number>(0);
   const [currentPage, setCurrentPage] = useState<number>(1);
 
   // Datos
   const [bienes, setBienes] = useState<Bien[]>([]);
   const [oficinas, setOficinas] = useState<Oficina[]>([]);
+  const [trabajadores, setTrabajadores] = useState<Trabajador[]>([]);
   const [pagination, setPagination] = useState<PaginationMeta>({
     current_page: 1,
     last_page: 1,
@@ -74,6 +77,27 @@ export const BienesPage: React.FC = () => {
   const [detailModalBien, setDetailModalBien] = useState<Bien | null>(null);
   const [editModalBien, setEditModalBien] = useState<Bien | null>(null);
   const [editGerencia, setEditGerencia] = useState<string>('');
+  const [editSubmitting, setEditSubmitting] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [postEditPrompt, setPostEditPrompt] = useState<{
+    bien: Bien;
+    qrRegenerated: boolean;
+    previousCodigoQr: string | null;
+    requiereReimpresion: boolean;
+  } | null>(null);
+
+  const extractApiError = (err: any, fallback: string): string => {
+    const data = err?.response?.data;
+    if (data?.errors && typeof data.errors === 'object') {
+      const details = Object.values(data.errors)
+        .flat()
+        .filter((m): m is string => typeof m === 'string' && m.trim().length > 0);
+      if (details.length > 0) {
+        return details.join(' · ');
+      }
+    }
+    return data?.message || fallback;
+  };
 
   // Agrupar oficinas por Gerencia / Órgano Principal
   const gerenciasMap = useMemo(() => {
@@ -107,24 +131,26 @@ export const BienesPage: React.FC = () => {
   const handleEditGerenciaChange = (nuevaGerencia: string) => {
     setEditGerencia(nuevaGerencia);
     if (!nuevaGerencia) {
-      if (editModalBien) {
-        setEditModalBien({ ...editModalBien, oficina_id: null });
-      }
+      setEditModalBien((prev) => (prev ? { ...prev, oficina_id: null } : prev));
       return;
     }
     const subs = gerenciasMap.get(nuevaGerencia) || [];
     if (subs.length === 1) {
-      if (editModalBien) {
-        setEditModalBien({ ...editModalBien, oficina_id: subs[0].id });
-      }
+      setEditModalBien((prev) => (prev ? { ...prev, oficina_id: subs[0].id } : prev));
     } else if (subs.length > 1) {
-      const exists = subs.find((o) => o.id === editModalBien?.oficina_id);
-      if (!exists) {
-        const main = subs.find((o) => !o.subgerencia || o.subgerencia.trim() === '') || subs[0];
-        if (editModalBien) {
-          setEditModalBien({ ...editModalBien, oficina_id: main.id });
+      setEditModalBien((prev) => {
+        if (!prev) return prev;
+        const exists = subs.find((o) => Number(o.id) === Number(prev.oficina_id));
+        if (exists) {
+          return { ...prev, oficina_id: exists.id };
         }
-      }
+        const main =
+          subs.find((o) => !o.subgerencia || o.subgerencia.trim() === '' || o.nombre === o.gerencia) ||
+          subs[0];
+        return { ...prev, oficina_id: main.id };
+      });
+    } else {
+      setEditModalBien((prev) => (prev ? { ...prev, oficina_id: null } : prev));
     }
   };
   const [bajaModalBien, setBajaModalBien] = useState<Bien | null>(null);
@@ -159,17 +185,30 @@ export const BienesPage: React.FC = () => {
     }
   }, [location.search]);
 
-  // Cargar catálogo de oficinas
+  // Cargar catálogos de oficinas y trabajadores (frescos sin caché)
+  const fetchCatalogos = async () => {
+    try {
+      const [ofRes, trabRes] = await Promise.all([
+        apiClient.get<ApiResponse<Oficina[]>>('/oficinas', { params: { _t: Date.now() } }),
+        apiClient.get<ApiResponse<Trabajador[]>>('/trabajadores', { params: { _t: Date.now() } }),
+      ]);
+      if (ofRes.data.success && Array.isArray(ofRes.data.data)) {
+        setOficinas(ofRes.data.data);
+      }
+      if (trabRes.data.success && Array.isArray(trabRes.data.data)) {
+        setTrabajadores(trabRes.data.data);
+      }
+    } catch {
+      // Manejo silencioso
+    }
+  };
+
   useEffect(() => {
-    apiClient
-      .get<ApiResponse<Oficina[]>>('/oficinas')
-      .then((res) => {
-        if (res.data.success) {
-          setOficinas(res.data.data);
-        }
-      })
-      .catch(() => {});
+    fetchCatalogos();
   }, []);
+
+  // Ref para evitar cierres obsoletos (stale closures) en eventos globales
+  const fetchBienesRef = useRef<() => void>(() => {});
 
   // Manejador de cambio en el buscador con debounce 300ms
   const handleSearchChange = (val: string) => {
@@ -184,12 +223,12 @@ export const BienesPage: React.FC = () => {
   // Cargar bienes
   useEffect(() => {
     fetchBienes();
-  }, [debouncedSearch, selectedEstadoRegistro, selectedOficina, selectedEstado, selectedConservacion, selectedCategoria, currentPage]);
+  }, [debouncedSearch, selectedEstadoRegistro, selectedOficina, selectedEstado, selectedConservacion, selectedCategoria, onlyPendingReprint, currentPage]);
 
   // Escuchar refresco reactivo desde el modal global de nuevo bien
   useEffect(() => {
     const handleRefresh = () => {
-      fetchBienes();
+      fetchBienesRef.current();
     };
     window.addEventListener('bienes:refresh', handleRefresh);
     return () => window.removeEventListener('bienes:refresh', handleRefresh);
@@ -210,8 +249,15 @@ export const BienesPage: React.FC = () => {
       if (selectedEstado !== 'TODOS') params.estado_inventario = selectedEstado;
       if (selectedConservacion !== 'TODOS') params.estado_conservacion = selectedConservacion;
       if (selectedCategoria !== 'TODOS') params.categoria = selectedCategoria;
+      if (onlyPendingReprint) params.requiere_reimpresion = 1;
 
-      const res = await apiClient.get<ApiResponse<{ items: Bien[]; pagination: PaginationMeta }>>('/bienes', {
+      const res = await apiClient.get<
+        ApiResponse<{
+          items: Bien[];
+          pagination: PaginationMeta;
+          pendientes_reimpresion_count?: number;
+        }>
+      >('/bienes', {
         params,
       });
 
@@ -220,6 +266,9 @@ export const BienesPage: React.FC = () => {
         if (res.data.data.pagination) {
           setPagination(res.data.data.pagination);
         }
+        if (typeof res.data.data.pendientes_reimpresion_count === 'number') {
+          setPendientesReimpresionCount(res.data.data.pendientes_reimpresion_count);
+        }
       }
     } catch {
       // Manejo silencioso
@@ -227,6 +276,7 @@ export const BienesPage: React.FC = () => {
       setLoading(false);
     }
   };
+  fetchBienesRef.current = fetchBienes;
 
   const handleOpenBajaModal = (bien: Bien) => {
     setBajaModalBien(bien);
@@ -264,12 +314,26 @@ export const BienesPage: React.FC = () => {
   };
 
   const handleOpenEditModal = (bien: Bien) => {
-    setEditModalBien(bien);
-    const of = oficinas.find((o) => o.id === bien.oficina_id);
+    const resolvedOficinaId = bien.oficina_id ?? bien.oficina?.id ?? null;
+    const resolvedTrabajadorId = bien.trabajador_id ?? bien.trabajador?.id ?? null;
+    const normalizedBien: Bien = {
+      ...bien,
+      oficina_id: resolvedOficinaId !== null ? Number(resolvedOficinaId) : null,
+      trabajador_id: resolvedTrabajadorId !== null ? Number(resolvedTrabajadorId) : null,
+    };
+    setEditModalBien(normalizedBien);
+    const of =
+      (resolvedOficinaId !== null
+        ? oficinas.find((o) => Number(o.id) === Number(resolvedOficinaId))
+        : undefined) || bien.oficina;
     setEditGerencia(of ? (of.gerencia || of.nombre).trim() : '');
+    setEditError(null);
     setEditPhotoFile(null);
     setEditPhotoPreview(bien.foto_url || null);
     setEditPhotoStats(null);
+    if (oficinas.length === 0 || trabajadores.length === 0) {
+      fetchCatalogos();
+    }
   };
 
   const handleEditPhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -552,59 +616,136 @@ export const BienesPage: React.FC = () => {
 
       {/* Tabs Selector de Estado de Registro (Activos | Dados de Baja | Todos) */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="inline-flex p-1 bg-slate-200/80 rounded-xl border border-slate-300/70 shadow-inner w-fit">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="inline-flex p-1 bg-slate-200/80 rounded-xl border border-slate-300/70 shadow-inner w-fit">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedEstadoRegistro('ACTIVO');
+                setCurrentPage(1);
+              }}
+              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                selectedEstadoRegistro === 'ACTIVO'
+                  ? 'bg-white text-slate-800 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Activos
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedEstadoRegistro('BAJA');
+                setOnlyPendingReprint(false);
+                setCurrentPage(1);
+              }}
+              className={`flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                selectedEstadoRegistro === 'BAJA'
+                  ? 'bg-red-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-red-700'
+              }`}
+            >
+              <ArchiveX size={13} />
+              <span>Dados de Baja</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedEstadoRegistro('TODOS');
+                setCurrentPage(1);
+              }}
+              className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                selectedEstadoRegistro === 'TODOS'
+                  ? 'bg-white text-slate-800 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Todos
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={() => {
-              setSelectedEstadoRegistro('ACTIVO');
+              const next = !onlyPendingReprint;
+              setOnlyPendingReprint(next);
+              if (next && selectedEstadoRegistro === 'BAJA') {
+                setSelectedEstadoRegistro('ACTIVO');
+              }
               setCurrentPage(1);
             }}
-            className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              selectedEstadoRegistro === 'ACTIVO'
-                ? 'bg-white text-slate-800 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold border transition-all ${
+              onlyPendingReprint
+                ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+                : 'bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100'
             }`}
           >
-            Activos
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedEstadoRegistro('BAJA');
-              setCurrentPage(1);
-            }}
-            className={`flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              selectedEstadoRegistro === 'BAJA'
-                ? 'bg-red-600 text-white shadow-sm'
-                : 'text-slate-600 hover:text-red-700'
-            }`}
-          >
-            <ArchiveX size={13} />
-            <span>Dados de Baja</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedEstadoRegistro('TODOS');
-              setCurrentPage(1);
-            }}
-            className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${
-              selectedEstadoRegistro === 'TODOS'
-                ? 'bg-white text-slate-800 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Todos
+            <Printer size={14} />
+            <span>Pendientes de reimprimir</span>
+            {pendientesReimpresionCount > 0 && (
+              <span
+                className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                  onlyPendingReprint
+                    ? 'bg-white text-amber-700'
+                    : 'bg-amber-600 text-white'
+                }`}
+              >
+                {pendientesReimpresionCount}
+              </span>
+            )}
           </button>
         </div>
 
-        {bajaSuccessMsg && (
+        {bajaSuccessMsg && !postEditPrompt && (
           <div className="flex items-center gap-2 px-3 py-1.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg text-xs font-semibold animate-fade-in">
             <CheckCircle2 size={15} className="text-emerald-600" />
             <span>{bajaSuccessMsg}</span>
           </div>
         )}
       </div>
+
+      {/* Aviso post-edición: Imprimir etiqueta ahora o Imprimir luego */}
+      {postEditPrompt && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 bg-emerald-50 border border-emerald-200 text-emerald-900 rounded-xl shadow-sm animate-fade-in">
+          <div className="flex items-start gap-2.5 text-xs">
+            <CheckCircle2 size={18} className="text-emerald-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold text-emerald-900">
+                Cambios guardados en {postEditPrompt.bien.codigo_qr}
+                {postEditPrompt.qrRegenerated && postEditPrompt.previousCodigoQr
+                  ? ` (siglas actualizadas desde ${postEditPrompt.previousCodigoQr})`
+                  : ''}
+              </p>
+              <p className="text-[11px] text-emerald-700 mt-0.5">
+                {postEditPrompt.requiereReimpresion
+                  ? 'La etiqueta quedó marcada en "Pendientes de reimprimir" para que puedas imprimirla ahora o después.'
+                  : 'Puedes imprimir la etiqueta actualizada ahora o continuar trabajando.'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                const target = postEditPrompt.bien;
+                setPostEditPrompt(null);
+                setThermalModalBien(target);
+              }}
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#B91C1C] hover:bg-red-800 text-white rounded-lg text-xs font-bold shadow-sm transition-colors"
+            >
+              <Printer size={14} />
+              <span>Imprimir etiqueta ahora</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPostEditPrompt(null)}
+              className="px-3 py-1.5 bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 rounded-lg text-xs font-bold transition-colors"
+            >
+              Imprimir luego
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 3. Tabla de Bienes */}
       <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
@@ -735,15 +876,28 @@ export const BienesPage: React.FC = () => {
                         </div>
                       </td>
 
-                      {/* Código QR Chip Azul */}
+                      {/* Código QR Chip Azul + Badge Reimprimir */}
                       <td className="py-3 px-4">
-                        <span className={`font-mono font-bold px-2 py-0.5 rounded text-[11px] ${
-                          isBaja
-                            ? 'text-red-700 bg-red-50 border border-red-200/60'
-                            : 'text-blue-700 bg-blue-50 border border-blue-200/60'
-                        }`}>
-                          {bien.codigo_qr}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span className={`font-mono font-bold px-2 py-0.5 rounded text-[11px] ${
+                            isBaja
+                              ? 'text-red-700 bg-red-50 border border-red-200/60'
+                              : 'text-blue-700 bg-blue-50 border border-blue-200/60'
+                          }`}>
+                            {bien.codigo_qr}
+                          </span>
+                          {!isBaja && bien.requiere_reimpresion && (
+                            <button
+                              type="button"
+                              onClick={() => setThermalModalBien(bien)}
+                              title="Etiqueta modificada — clic para reimprimir"
+                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] font-extrabold bg-amber-100 text-amber-800 border border-amber-300 hover:bg-amber-200 transition-colors"
+                            >
+                              <Printer size={10} />
+                              <span>Reimprimir</span>
+                            </button>
+                          )}
+                        </div>
                       </td>
 
                       {/* N.º de Serie */}
@@ -824,12 +978,16 @@ export const BienesPage: React.FC = () => {
                             <Eye size={15} />
                           </button>
 
-                          {/* Imprimir Etiqueta Térmica 50x30 mm (solo Administrador, oculto si está de baja) */}
-                          {isAdmin && !isBaja && (
+                          {/* Imprimir Etiqueta Térmica 50x30 mm (oculto si está de baja) */}
+                          {!isBaja && (
                             <button
                               onClick={() => setThermalModalBien(bien)}
                               title="Imprimir Etiqueta Térmica (50×30 mm)"
-                              className="p-1 hover:text-slate-900 hover:bg-slate-200/70 rounded transition-colors"
+                              className={`p-1 rounded transition-colors ${
+                                bien.requiere_reimpresion
+                                  ? 'text-amber-600 hover:text-amber-800 hover:bg-amber-50'
+                                  : 'hover:text-slate-900 hover:bg-slate-200/70'
+                              }`}
                             >
                               <Printer size={15} />
                             </button>
@@ -1084,13 +1242,17 @@ export const BienesPage: React.FC = () => {
               )}
 
               <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
-                {isAdmin && (
+                {detailModalBien.estado_registro !== 'BAJA' && (
                   <button
                     onClick={() => setThermalModalBien(detailModalBien)}
                     className="px-3 py-1.5 bg-slate-900 hover:bg-black text-white rounded-lg text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm"
                   >
                     <Printer size={14} />
-                    <span>Imprimir Etiqueta (50×30 mm)</span>
+                    <span>
+                      {detailModalBien.requiere_reimpresion
+                        ? 'Reimprimir Etiqueta (50×30 mm)'
+                        : 'Imprimir Etiqueta (50×30 mm)'}
+                    </span>
                   </button>
                 )}
                 <button
@@ -1146,7 +1308,10 @@ export const BienesPage: React.FC = () => {
                   );
 
                 try {
-                  const res = await apiClient.put(`/bienes/${editModalBien.id}`, {
+                  setEditSubmitting(true);
+                  setEditError(null);
+                  const res = await apiClient.put<ApiResponse<Bien>>(`/bienes/${editModalBien.id}`, {
+                    codigo_patrimonial: editModalBien.codigo_patrimonial?.trim() || null,
                     nombre: editModalBien.nombre?.trim() || null,
                     descripcion: editModalBien.descripcion?.trim() || null,
                     categoria: editModalBien.categoria?.trim() || null,
@@ -1165,32 +1330,66 @@ export const BienesPage: React.FC = () => {
                     modelo: editModalBien.modelo?.trim() || null,
                     numero_serie: editModalBien.numero_serie?.trim() || null,
                     estado_conservacion: editModalBien.estado_conservacion,
-                    oficina_id: editModalBien.oficina_id || null,
+                    oficina_id: editModalBien.oficina_id ? Number(editModalBien.oficina_id) : null,
+                    trabajador_id: editModalBien.trabajador_id
+                      ? Number(editModalBien.trabajador_id)
+                      : null,
                     observaciones: editModalBien.observaciones?.trim() || null,
                   });
-                  if (res.data.success) {
+                  if (res.data.success && res.data.data) {
+                    let updatedBien: Bien = res.data.data;
                     if (editPhotoFile) {
                       try {
                         const formData = new FormData();
                         formData.append('foto', editPhotoFile);
-                        await apiClient.post(`/bienes/${editModalBien.id}/foto`, formData, {
-                          headers: { 'Content-Type': 'multipart/form-data' },
-                        });
-                      } catch {
-                        alert('El bien se actualizó, pero hubo un error al subir la fotografía.');
+                        const fotoRes = await apiClient.post<ApiResponse<{ foto_url: string; bien?: Bien }>>(
+                          `/bienes/${editModalBien.id}/foto`,
+                          formData,
+                          { headers: { 'Content-Type': 'multipart/form-data' } }
+                        );
+                        if (fotoRes.data.success && fotoRes.data.data?.bien) {
+                          updatedBien = fotoRes.data.data.bien;
+                        }
+                      } catch (photoErr: any) {
+                        setEditError(
+                          `El bien se actualizó, pero falló la subida de fotografía: ${extractApiError(photoErr, 'Error de red.')}`
+                        );
                       }
                     }
+                    setBienes((prev) =>
+                      prev.map((item) => (item.id === updatedBien.id ? updatedBien : item))
+                    );
+                    if (detailModalBien && detailModalBien.id === updatedBien.id) {
+                      setDetailModalBien(updatedBien);
+                    }
+                    setPostEditPrompt({
+                      bien: updatedBien,
+                      qrRegenerated: Boolean(res.data.meta?.qr_regenerated),
+                      previousCodigoQr: res.data.meta?.previous_codigo_qr ?? null,
+                      requiereReimpresion: Boolean(
+                        res.data.meta?.requiere_reimpresion ?? updatedBien.requiere_reimpresion
+                      ),
+                    });
                     setEditModalBien(null);
                     setEditPhotoFile(null);
                     setEditPhotoPreview(null);
                     fetchBienes();
+                  } else {
+                    setEditError(res.data.message || 'No se pudo actualizar el bien.');
                   }
-                } catch {
-                  alert('Error al actualizar bien.');
+                } catch (err: any) {
+                  setEditError(extractApiError(err, 'Error al actualizar el bien patrimonial.'));
+                } finally {
+                  setEditSubmitting(false);
                 }
               }}
               className="space-y-3 text-xs"
             >
+              {editError && (
+                <div className="p-2.5 bg-red-50 border border-red-200 text-red-700 rounded-lg text-xs font-medium">
+                  {editError}
+                </div>
+              )}
               <div>
                 <label className="block text-slate-600 font-semibold mb-1">
                   Nombre del Bien <span className="text-slate-400 font-normal">(Opcional)</span>
@@ -1522,6 +1721,37 @@ export const BienesPage: React.FC = () => {
                 </div>
               </div>
 
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">
+                    N.º de Serie <span className="text-slate-400 font-normal">(Opcional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej: SN-987654 (Opcional)"
+                    value={editModalBien.numero_serie || ''}
+                    onChange={(e) =>
+                      setEditModalBien({ ...editModalBien, numero_serie: e.target.value })
+                    }
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white font-mono"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-600 font-semibold mb-1">
+                    Cód. Patrimonial <span className="text-slate-400 font-normal">(Opcional)</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej: 740899500001"
+                    value={editModalBien.codigo_patrimonial || ''}
+                    onChange={(e) =>
+                      setEditModalBien({ ...editModalBien, codigo_patrimonial: e.target.value })
+                    }
+                    className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white font-mono"
+                  />
+                </div>
+              </div>
+
               <div>
                 <label className="block text-slate-600 font-semibold mb-1">Conservación</label>
                 <select
@@ -1600,6 +1830,30 @@ export const BienesPage: React.FC = () => {
                     </select>
                   )}
                 </div>
+              </div>
+
+              {/* Responsable / Custodio */}
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">
+                  Responsable / Custodio <span className="text-slate-400 font-normal">(Opcional)</span>
+                </label>
+                <select
+                  value={editModalBien.trabajador_id || ''}
+                  onChange={(e) =>
+                    setEditModalBien({
+                      ...editModalBien,
+                      trabajador_id: e.target.value ? Number(e.target.value) : null,
+                    })
+                  }
+                  className="w-full px-3 py-1.5 border border-slate-200 rounded-lg bg-slate-50 focus:bg-white text-xs"
+                >
+                  <option value="">Sin responsable asignado</option>
+                  {trabajadores.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.nombre_completo} · DNI {t.dni} ({t.oficina?.sigla || 'S/O'})
+                    </option>
+                  ))}
+                </select>
               </div>
 
               {/* Fotografía del Bien */}
@@ -1695,16 +1949,18 @@ export const BienesPage: React.FC = () => {
               <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
                 <button
                   type="button"
+                  disabled={editSubmitting}
                   onClick={() => setEditModalBien(null)}
-                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold"
+                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg font-semibold disabled:opacity-50"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 bg-[#B91C1C] hover:bg-red-800 text-white rounded-lg font-bold"
+                  disabled={editSubmitting}
+                  className="px-4 py-1.5 bg-[#B91C1C] hover:bg-red-800 text-white rounded-lg font-bold disabled:opacity-50"
                 >
-                  Guardar Cambios
+                  {editSubmitting ? 'Guardando...' : 'Guardar Cambios'}
                 </button>
               </div>
             </form>
@@ -1859,6 +2115,18 @@ export const BienesPage: React.FC = () => {
         isOpen={Boolean(thermalModalBien)}
         bien={thermalModalBien}
         onClose={() => setThermalModalBien(null)}
+        onPrinted={(updatedBien) => {
+          setThermalModalBien((prev) =>
+            prev && prev.id === updatedBien.id ? updatedBien : prev
+          );
+          setBienes((prev) =>
+            prev.map((item) => (item.id === updatedBien.id ? updatedBien : item))
+          );
+          setDetailModalBien((prev) =>
+            prev && prev.id === updatedBien.id ? updatedBien : prev
+          );
+          fetchBienes();
+        }}
       />
     </div>
   );

@@ -159,7 +159,12 @@ export const UsuariosPage: React.FC = () => {
         fetchUsuarios(currentPage);
       }
     } catch (err: any) {
-      setEditError(err.response?.data?.message || 'Error al actualizar el usuario.');
+      const errors = err.response?.data?.errors;
+      const details =
+        errors && typeof errors === 'object'
+          ? Object.values(errors).flat().join(' · ')
+          : '';
+      setEditError(details || err.response?.data?.message || 'Error al actualizar el usuario.');
     } finally {
       setEditSubmitting(false);
     }
@@ -207,7 +212,12 @@ export const UsuariosPage: React.FC = () => {
         fetchUsuarios(1);
       }
     } catch (err: any) {
-      setCreateError(err.response?.data?.message || 'Error al crear el usuario.');
+      const errors = err.response?.data?.errors;
+      const details =
+        errors && typeof errors === 'object'
+          ? Object.values(errors).flat().join(' · ')
+          : '';
+      setCreateError(details || err.response?.data?.message || 'Error al crear el usuario.');
     } finally {
       setCreateSubmitting(false);
     }
