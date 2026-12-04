@@ -2106,6 +2106,166 @@ class ApiV1Test extends TestCase
             ->assertJsonPath('success', true);
         $this->assertDatabaseMissing('oficinas', ['id' => $oficinaId]);
     }
+
+    public function test_crear_bien_asigna_registrado_por_del_usuario_autenticado_y_no_permite_spoofing(): void
+    {
+        $usuarioA = User::create([
+            'name' => 'Ana Registradora',
+            'dni' => '66112233',
+            'email' => 'ana.reg@marcona.gob.pe',
+            'rol' => 'INVENTARIADOR',
+            'activo' => true,
+            'password' => 'password123',
+        ]);
+
+        $usuarioB = User::create([
+            'name' => 'Bruno Editor',
+            'dni' => '66445566',
+            'email' => 'bruno.ed@marcona.gob.pe',
+            'rol' => 'INVENTARIADOR',
+            'activo' => true,
+            'password' => 'password123',
+        ]);
+
+        $oficina = Oficina::orderBy('id')->first();
+
+        $response = $this->actingAs($usuarioA, 'sanctum')
+            ->postJson('/api/v1/bienes', [
+                'nombre' => 'Proyector Epson Auditoría',
+                'categoria' => 'HARDWARE DE CÓMPUTO',
+                'oficina_id' => $oficina->id,
+                'registrado_por_id' => $usuarioB->id,
+                'actualizado_por_id' => $usuarioB->id,
+            ]);
+
+        $response->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.registrado_por_id', $usuarioA->id)
+            ->assertJsonPath('data.registrado_por.id', $usuarioA->id)
+            ->assertJsonPath('data.registrado_por.nombre', 'Ana Registradora')
+            ->assertJsonPath('data.actualizado_por_id', null)
+            ->assertJsonPath('data.actualizado_por', null);
+
+        $this->assertDatabaseHas('bienes', [
+            'id' => $response->json('data.id'),
+            'registrado_por_id' => $usuarioA->id,
+            'actualizado_por_id' => null,
+        ]);
+    }
+
+    public function test_editar_bien_asigna_actualizado_por_y_conserva_registrado_por_original(): void
+    {
+        $usuarioA = User::create([
+            'name' => 'Carla Creadora',
+            'dni' => '67112233',
+            'email' => 'carla.crea@marcona.gob.pe',
+            'rol' => 'INVENTARIADOR',
+            'activo' => true,
+            'password' => 'password123',
+        ]);
+
+        $usuarioB = User::create([
+            'name' => 'Diego Modificador',
+            'dni' => '67445566',
+            'email' => 'diego.mod@marcona.gob.pe',
+            'rol' => 'INVENTARIADOR',
+            'activo' => true,
+            'password' => 'password123',
+        ]);
+
+        $oficina = Oficina::orderBy('id')->first();
+
+        $createRes = $this->actingAs($usuarioA, 'sanctum')
+            ->postJson('/api/v1/bienes', [
+                'nombre' => 'Switch Cisco 24 Puertos',
+                'oficina_id' => $oficina->id,
+            ]);
+        $createRes->assertStatus(201);
+        $bienId = $createRes->json('data.id');
+
+        $updateRes = $this->actingAs($usuarioB, 'sanctum')
+            ->putJson("/api/v1/bienes/{$bienId}", [
+                'descripcion' => 'Ubicado en rack principal',
+                'registrado_por_id' => $usuarioB->id,
+            ]);
+
+        $updateRes->assertStatus(200)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.registrado_por_id', $usuarioA->id)
+            ->assertJsonPath('data.registrado_por.id', $usuarioA->id)
+            ->assertJsonPath('data.registrado_por.nombre', 'Carla Creadora')
+            ->assertJsonPath('data.actualizado_por_id', $usuarioB->id)
+            ->assertJsonPath('data.actualizado_por.id', $usuarioB->id)
+            ->assertJsonPath('data.actualizado_por.nombre', 'Diego Modificador');
+
+        $this->assertDatabaseHas('bienes', [
+            'id' => $bienId,
+            'registrado_por_id' => $usuarioA->id,
+            'actualizado_por_id' => $usuarioB->id,
+        ]);
+    }
+
+    public function test_filtrar_bienes_por_registrado_por_id_y_listar_registradores_con_conteo_exacto(): void
+    {
+        $usuarioA = User::create([
+            'name' => 'Elena Campo',
+            'dni' => '68112233',
+            'email' => 'elena.campo@marcona.gob.pe',
+            'rol' => 'INVENTARIADOR',
+            'activo' => true,
+            'password' => 'password123',
+        ]);
+
+        $usuarioB = User::create([
+            'name' => 'Fernando Campo',
+            'dni' => '68445566',
+            'email' => 'fernando.campo@marcona.gob.pe',
+            'rol' => 'ADMIN',
+            'activo' => true,
+            'password' => 'password123',
+        ]);
+
+        $oficina = Oficina::orderBy('id')->first();
+
+        $b1 = $this->actingAs($usuarioA, 'sanctum')
+            ->postJson('/api/v1/bienes', ['nombre' => 'Bien Elena 1', 'oficina_id' => $oficina->id])
+            ->assertStatus(201)
+            ->json('data.id');
+
+        $b2 = $this->actingAs($usuarioA, 'sanctum')
+            ->postJson('/api/v1/bienes', ['nombre' => 'Bien Elena 2', 'oficina_id' => $oficina->id])
+            ->assertStatus(201)
+            ->json('data.id');
+
+        $b3 = $this->actingAs($usuarioB, 'sanctum')
+            ->postJson('/api/v1/bienes', ['nombre' => 'Bien Fernando 1', 'oficina_id' => $oficina->id])
+            ->assertStatus(201)
+            ->json('data.id');
+
+        // Filtrar por registrado_por_id = usuarioA
+        $filterRes = $this->actingAs($usuarioA, 'sanctum')
+            ->getJson("/api/v1/bienes?registrado_por_id={$usuarioA->id}&per_page=50");
+
+        $filterRes->assertStatus(200)->assertJsonPath('success', true);
+        $ids = collect($filterRes->json('data.items'))->pluck('id')->all();
+        $this->assertEqualsCanonicalizing([$b1, $b2], $ids);
+        $this->assertNotContains($b3, $ids);
+
+        // Listar registradores accesible incluso para INVENTARIADOR con conteo exacto
+        $regRes = $this->actingAs($usuarioA, 'sanctum')
+            ->getJson('/api/v1/bienes/registradores');
+
+        $regRes->assertStatus(200)
+            ->assertJsonPath('success', true);
+
+        $this->assertStringContainsString('no-store', (string) $regRes->headers->get('Cache-Control'));
+
+        $lista = collect($regRes->json('data'))->keyBy('id');
+        $this->assertEquals(2, $lista->get($usuarioA->id)['total_bienes']);
+        $this->assertEquals('Elena Campo', $lista->get($usuarioA->id)['nombre']);
+        $this->assertEquals(1, $lista->get($usuarioB->id)['total_bienes']);
+        $this->assertEquals('Fernando Campo', $lista->get($usuarioB->id)['nombre']);
+    }
 }
 
 

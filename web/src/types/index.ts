@@ -73,6 +73,17 @@ export interface BienEspecificaciones {
   capacidad_almacenamiento?: string | null;
 }
 
+export interface BienAuditoriaUsuario {
+  id: number;
+  nombre: string;
+  email?: string | null;
+  rol?: string | null;
+}
+
+export interface RegistradorResumen extends BienAuditoriaUsuario {
+  total_bienes: number;
+}
+
 export interface Bien {
   id: number;
   codigo_qr: string;
@@ -97,6 +108,10 @@ export interface Bien {
   foto_url?: string | null;
   observaciones?: string | null;
   requiere_reimpresion?: boolean;
+  registrado_por_id?: number | null;
+  registrado_por?: BienAuditoriaUsuario | null;
+  actualizado_por_id?: number | null;
+  actualizado_por?: BienAuditoriaUsuario | null;
   estado_inventario_actual?: EstadoInventario;
   ultima_verificacion?: {
     id?: number;

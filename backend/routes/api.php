@@ -40,6 +40,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/trabajadores', [TrabajadorController::class, 'index']);
 
         // Bienes patrimoniales y escaneo QR (ADMIN e INVENTARIADOR)
+        Route::get('/bienes/registradores', [BienController::class, 'registradores']);
         Route::get('/bienes/qr/{codigo_qr}', [BienController::class, 'showByQr']);
         Route::post('/bienes/{bien}/foto', [BienController::class, 'subirFoto']);
         Route::post('/bienes/{bien}/marcar-impreso', [BienController::class, 'marcarImpreso']);

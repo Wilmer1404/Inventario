@@ -8,6 +8,7 @@ use App\Http\Resources\Api\V1\BienResource;
 use App\Models\Bien;
 use App\Models\HistorialMovimiento;
 use App\Models\Oficina;
+use App\Models\User;
 use App\Models\VerificacionInventario;
 use App\Traits\ApiResponse;
 use Illuminate\Http\JsonResponse;
@@ -29,6 +30,8 @@ class BienController extends Controller
             'oficina:id,codigo,nombre,sigla,gerencia,subgerencia',
             'trabajador:id,dni,nombre_completo,cargo,oficina_id',
             'usuarioBaja:id,name',
+            'registradoPor:id,name,email,rol',
+            'actualizadoPor:id,name,email,rol',
         ]);
 
         // Filtro por estado de registro (ACTIVO por defecto, o BAJA, o TODOS)
@@ -84,6 +87,11 @@ class BienController extends Controller
         // Filtro de bienes pendientes de reimprimir etiqueta
         if ($request->filled('requiere_reimpresion') && filter_var($request->input('requiere_reimpresion'), FILTER_VALIDATE_BOOLEAN)) {
             $query->where('requiere_reimpresion', true);
+        }
+
+        // Filtro por usuario registrador
+        if ($request->filled('registrado_por_id') && is_numeric($request->input('registrado_por_id'))) {
+            $query->where('registrado_por_id', (int) $request->input('registrado_por_id'));
         }
 
         // Campaña activa para filtros de inventario y resolución de estados
@@ -163,6 +171,38 @@ class BienController extends Controller
     }
 
     /**
+     * Listar usuarios registradores con la cantidad real de bienes ingresados por cada uno.
+     */
+    public function registradores(): JsonResponse
+    {
+        $conteos = Bien::whereNotNull('registrado_por_id')
+            ->selectRaw('registrado_por_id, count(*) as total_bienes')
+            ->groupBy('registrado_por_id')
+            ->pluck('total_bienes', 'registrado_por_id');
+
+        $registradores = User::orderBy('name', 'asc')
+            ->get(['id', 'name', 'email', 'rol'])
+            ->map(function (User $u) use ($conteos) {
+                return [
+                    'id' => $u->id,
+                    'nombre' => $u->name,
+                    'email' => $u->email,
+                    'rol' => $u->rol,
+                    'total_bienes' => (int) ($conteos[$u->id] ?? 0),
+                ];
+            })
+            ->sortBy([
+                ['total_bienes', 'desc'],
+                ['nombre', 'asc'],
+            ])
+            ->values()
+            ->all();
+
+        return $this->successResponse($registradores, 'Listado de usuarios registradores obtenido.')
+            ->header('Cache-Control', 'no-store, no-cache, must-revalidate');
+    }
+
+    /**
      * Localizar bien patrimonial mediante su código QR.
      * Carga completa de detalles y kit vinculado en <= 3-4 consultas totales.
      * Devuelve el bien INCLUSO si está en BAJA con su trazabilidad.
@@ -173,6 +213,8 @@ class BienController extends Controller
             'oficina:id,codigo,nombre,sigla,gerencia,subgerencia',
             'trabajador:id,dni,nombre_completo,cargo,oficina_id',
             'usuarioBaja:id,name',
+            'registradoPor:id,name,email,rol',
+            'actualizadoPor:id,name,email,rol',
         ])
             ->where('codigo_qr', trim($codigo_qr))
             ->first();
@@ -238,7 +280,9 @@ class BienController extends Controller
         $validated['tipo_gestion'] = ! empty($validated['tipo_gestion']) ? $validated['tipo_gestion'] : 'ACTIVO_UNICO';
         $validated['estado_conservacion'] = ! empty($validated['estado_conservacion']) ? $validated['estado_conservacion'] : 'BUENO';
 
-        $bien = DB::transaction(function () use ($validated) {
+        $userId = $request->user()?->id;
+
+        $bien = DB::transaction(function () use ($validated, $userId) {
             $codigoQr = isset($validated['codigo_qr']) ? trim((string) $validated['codigo_qr']) : '';
 
             if ($codigoQr !== '') {
@@ -248,7 +292,12 @@ class BienController extends Controller
                 $validated['codigo_qr'] = $this->generarSiguienteCodigoQr($oficinaId);
             }
 
-            return Bien::create($validated);
+            $nuevoBien = new Bien($validated);
+            $nuevoBien->registrado_por_id = $userId;
+            $nuevoBien->actualizado_por_id = null;
+            $nuevoBien->save();
+
+            return $nuevoBien;
         });
 
         $this->hydrateBienDetalle($bien, true);
@@ -394,7 +443,9 @@ class BienController extends Controller
                 unset($validated['requiere_reimpresion']);
             }
 
-            $bien->update($validated);
+            $bien->fill($validated);
+            $bien->actualizado_por_id = $request->user()?->id;
+            $bien->save();
 
             // Registrar trazabilidad en historial cuando hay traslado de oficina o cambio de código QR
             if ($oficinaChanged || $qrRegenerated) {
@@ -681,11 +732,20 @@ class BienController extends Controller
      */
     protected function hydrateBienDetalle(Bien $bien, bool $forceReload = false): void
     {
-        if ($forceReload || ! $bien->relationLoaded('oficina') || ! $bien->relationLoaded('trabajador') || ! $bien->relationLoaded('usuarioBaja')) {
+        if (
+            $forceReload ||
+            ! $bien->relationLoaded('oficina') ||
+            ! $bien->relationLoaded('trabajador') ||
+            ! $bien->relationLoaded('usuarioBaja') ||
+            ! $bien->relationLoaded('registradoPor') ||
+            ! $bien->relationLoaded('actualizadoPor')
+        ) {
             $bien->load([
                 'oficina:id,codigo,nombre,sigla,gerencia,subgerencia',
                 'trabajador:id,dni,nombre_completo,cargo,oficina_id',
                 'usuarioBaja:id,name',
+                'registradoPor:id,name,email,rol',
+                'actualizadoPor:id,name,email,rol',
             ]);
         }
 

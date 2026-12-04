@@ -31,6 +31,7 @@ import {
   ChevronDown,
   Building2,
   User as UserIcon,
+  UserCheck,
 } from 'lucide-react-native';
 import apiClient from '../../src/services/apiClient';
 import { compressMobileImage, uploadBienFoto } from '../../src/utils/imageCompressor';
@@ -843,6 +844,74 @@ export default function FichaBienScreen() {
                 ? `${bien.trabajador.nombre_completo}${bien.trabajador.cargo ? ` (${bien.trabajador.cargo})` : ''} — DNI ${bien.trabajador.dni}`
                 : 'Sin custodio asignado'}
             </Text>
+          </View>
+        </View>
+
+        {/* Tarjeta separada: Auditoría de Registro */}
+        <View style={styles.auditCard}>
+          <View style={styles.auditHeader}>
+            <UserCheck size={14} color={MARCONA_COLORS.slate600} />
+            <Text style={styles.auditTitle}>AUDITORÍA DE REGISTRO</Text>
+          </View>
+
+          <View style={styles.auditRow}>
+            <Text style={styles.auditLabel}>Registrado por</Text>
+            {bien.registrado_por ? (
+              <View style={styles.auditValueBox}>
+                <View style={styles.auditNameRow}>
+                  <Text style={styles.auditUserName}>{bien.registrado_por.nombre}</Text>
+                  {bien.registrado_por.rol ? (
+                    <View style={styles.auditRolePill}>
+                      <Text style={styles.auditRoleText}>{bien.registrado_por.rol}</Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text style={styles.auditDateText}>
+                  {bien.created_at
+                    ? new Date(bien.created_at).toLocaleString('es-PE', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : 'Sin fecha'}
+                </Text>
+              </View>
+            ) : (
+              <Text style={styles.auditEmptyText}>No registrado</Text>
+            )}
+          </View>
+
+          <View style={styles.auditDivider} />
+
+          <View style={styles.auditRow}>
+            <Text style={styles.auditLabel}>Última modificación por</Text>
+            {bien.actualizado_por ? (
+              <View style={styles.auditValueBox}>
+                <View style={styles.auditNameRow}>
+                  <Text style={styles.auditUserName}>{bien.actualizado_por.nombre}</Text>
+                  {bien.actualizado_por.rol ? (
+                    <View style={styles.auditRolePill}>
+                      <Text style={styles.auditRoleText}>{bien.actualizado_por.rol}</Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text style={styles.auditDateText}>
+                  {bien.updated_at
+                    ? new Date(bien.updated_at).toLocaleString('es-PE', {
+                        day: '2-digit',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : 'Sin fecha'}
+                </Text>
+              </View>
+            ) : (
+              <Text style={styles.auditEmptyText}>Sin modificaciones registradas</Text>
+            )}
           </View>
         </View>
 
@@ -2538,5 +2607,75 @@ const styles = StyleSheet.create({
   editCpuChipActive: {
     backgroundColor: '#1D4ED8',
     borderColor: '#1D4ED8',
+  },
+  auditCard: {
+    backgroundColor: MARCONA_COLORS.white,
+    borderRadius: 18,
+    padding: 15,
+    borderWidth: 1,
+    borderColor: MARCONA_COLORS.slate200,
+    marginBottom: 16,
+  },
+  auditHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 10,
+  },
+  auditTitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: MARCONA_COLORS.slate600,
+    letterSpacing: 0.5,
+  },
+  auditRow: {
+    paddingVertical: 4,
+  },
+  auditLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: MARCONA_COLORS.slate500,
+    marginBottom: 3,
+  },
+  auditValueBox: {
+    gap: 2,
+  },
+  auditNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  auditUserName: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: MARCONA_COLORS.slate900,
+  },
+  auditRolePill: {
+    backgroundColor: MARCONA_COLORS.slate100,
+    borderWidth: 1,
+    borderColor: MARCONA_COLORS.slate200,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+  },
+  auditRoleText: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: MARCONA_COLORS.slate600,
+  },
+  auditDateText: {
+    fontSize: 11.5,
+    color: MARCONA_COLORS.slate500,
+  },
+  auditEmptyText: {
+    fontSize: 12.5,
+    fontStyle: 'italic',
+    color: MARCONA_COLORS.slate400,
+  },
+  auditDivider: {
+    height: 1,
+    backgroundColor: MARCONA_COLORS.slate100,
+    marginVertical: 8,
   },
 });

@@ -160,6 +160,24 @@ class BienResource extends JsonResource
                 ] : null;
             }),
             'estado_inventario_actual' => $estadoInventario,
+            'registrado_por_id' => $this->registrado_por_id,
+            'registrado_por' => $this->whenLoaded('registradoPor', function () {
+                return $this->registradoPor ? [
+                    'id' => $this->registradoPor->id,
+                    'nombre' => $this->registradoPor->name,
+                    'email' => $this->registradoPor->email,
+                    'rol' => $this->registradoPor->rol,
+                ] : null;
+            }),
+            'actualizado_por_id' => $this->actualizado_por_id,
+            'actualizado_por' => $this->whenLoaded('actualizadoPor', function () {
+                return $this->actualizadoPor ? [
+                    'id' => $this->actualizadoPor->id,
+                    'nombre' => $this->actualizadoPor->name,
+                    'email' => $this->actualizadoPor->email,
+                    'rol' => $this->actualizadoPor->rol,
+                ] : null;
+            }),
             'ultima_verificacion' => $verificacion ? [
                 'id' => $verificacion->id,
                 'fecha' => $verificacion->fecha_verificacion?->toIso8601String(),

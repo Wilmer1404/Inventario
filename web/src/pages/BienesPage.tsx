@@ -19,10 +19,20 @@ import {
   Camera,
   ZoomIn,
   Cpu,
+  UserCheck,
+  RotateCcw,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import apiClient from '../services/apiClient';
-import type { ApiResponse, Bien, Oficina, Trabajador, PaginationMeta, EstadoConservacion } from '../types';
+import apiClient, { getBienesRegistradores } from '../services/apiClient';
+import type {
+  ApiResponse,
+  Bien,
+  Oficina,
+  Trabajador,
+  RegistradorResumen,
+  PaginationMeta,
+  EstadoConservacion,
+} from '../types';
 import TablePagination from '../components/TablePagination';
 import exportService from '../utils/exportService';
 import { compressImageFile } from '../utils/imageCompressor';
@@ -54,6 +64,7 @@ export const BienesPage: React.FC = () => {
   const [selectedEstado, setSelectedEstado] = useState<string>('TODOS');
   const [selectedConservacion, setSelectedConservacion] = useState<string>('TODOS');
   const [selectedCategoria, setSelectedCategoria] = useState<string>('TODOS');
+  const [selectedRegistrador, setSelectedRegistrador] = useState<string>('TODOS');
   const [onlyPendingReprint, setOnlyPendingReprint] = useState<boolean>(false);
   const [pendientesReimpresionCount, setPendientesReimpresionCount] = useState<number>(0);
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -62,6 +73,7 @@ export const BienesPage: React.FC = () => {
   const [bienes, setBienes] = useState<Bien[]>([]);
   const [oficinas, setOficinas] = useState<Oficina[]>([]);
   const [trabajadores, setTrabajadores] = useState<Trabajador[]>([]);
+  const [registradores, setRegistradores] = useState<RegistradorResumen[]>([]);
   const [pagination, setPagination] = useState<PaginationMeta>({
     current_page: 1,
     last_page: 1,
@@ -185,12 +197,22 @@ export const BienesPage: React.FC = () => {
     }
   }, [location.search]);
 
-  // Cargar catálogos de oficinas y trabajadores (frescos sin caché)
+  // Cargar catálogos de oficinas, trabajadores y registradores (frescos sin caché)
+  const fetchRegistradores = async () => {
+    try {
+      const list = await getBienesRegistradores();
+      setRegistradores(list);
+    } catch {
+      // Manejo silencioso
+    }
+  };
+
   const fetchCatalogos = async () => {
     try {
-      const [ofRes, trabRes] = await Promise.all([
+      const [ofRes, trabRes, regList] = await Promise.all([
         apiClient.get<ApiResponse<Oficina[]>>('/oficinas', { params: { _t: Date.now() } }),
         apiClient.get<ApiResponse<Trabajador[]>>('/trabajadores', { params: { _t: Date.now() } }),
+        getBienesRegistradores().catch(() => []),
       ]);
       if (ofRes.data.success && Array.isArray(ofRes.data.data)) {
         setOficinas(ofRes.data.data);
@@ -198,6 +220,7 @@ export const BienesPage: React.FC = () => {
       if (trabRes.data.success && Array.isArray(trabRes.data.data)) {
         setTrabajadores(trabRes.data.data);
       }
+      setRegistradores(regList);
     } catch {
       // Manejo silencioso
     }
@@ -223,12 +246,23 @@ export const BienesPage: React.FC = () => {
   // Cargar bienes
   useEffect(() => {
     fetchBienes();
-  }, [debouncedSearch, selectedEstadoRegistro, selectedOficina, selectedEstado, selectedConservacion, selectedCategoria, onlyPendingReprint, currentPage]);
+  }, [
+    debouncedSearch,
+    selectedEstadoRegistro,
+    selectedOficina,
+    selectedEstado,
+    selectedConservacion,
+    selectedCategoria,
+    selectedRegistrador,
+    onlyPendingReprint,
+    currentPage,
+  ]);
 
   // Escuchar refresco reactivo desde el modal global de nuevo bien
   useEffect(() => {
     const handleRefresh = () => {
       fetchBienesRef.current();
+      fetchRegistradores();
     };
     window.addEventListener('bienes:refresh', handleRefresh);
     return () => window.removeEventListener('bienes:refresh', handleRefresh);
@@ -249,6 +283,7 @@ export const BienesPage: React.FC = () => {
       if (selectedEstado !== 'TODOS') params.estado_inventario = selectedEstado;
       if (selectedConservacion !== 'TODOS') params.estado_conservacion = selectedConservacion;
       if (selectedCategoria !== 'TODOS') params.categoria = selectedCategoria;
+      if (selectedRegistrador !== 'TODOS') params.registrado_por_id = selectedRegistrador;
       if (onlyPendingReprint) params.requiere_reimpresion = 1;
 
       const res = await apiClient.get<
@@ -302,6 +337,7 @@ export const BienesPage: React.FC = () => {
         setBajaSuccessMsg(`El bien ${bajaModalBien.codigo_qr} fue dado de baja exitosamente.`);
         setBajaModalBien(null);
         fetchBienes();
+        fetchRegistradores();
         setTimeout(() => setBajaSuccessMsg(null), 4000);
       } else {
         setBajaError(res.data.message || 'Error al procesar la baja del bien.');
@@ -504,8 +540,8 @@ export const BienesPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Fila 2: Cuatro Selects Reales */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2 border-t border-slate-100">
+        {/* Fila 2: Cinco Selects Reales + Limpiar filtros */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 pt-2 border-t border-slate-100">
           <div>
             <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
               Oficina
@@ -594,7 +630,57 @@ export const BienesPage: React.FC = () => {
               ))}
             </select>
           </div>
+
+          <div>
+            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+              Registrado por
+            </label>
+            <select
+              value={selectedRegistrador}
+              onChange={(e) => {
+                setSelectedRegistrador(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-red-500"
+            >
+              <option value="TODOS">Todos los registradores</option>
+              {registradores.map((reg) => (
+                <option key={reg.id} value={reg.id}>
+                  {reg.nombre} ({reg.total_bienes})
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
+
+        {(searchInput.trim() ||
+          selectedOficina !== 'TODOS' ||
+          selectedEstado !== 'TODOS' ||
+          selectedConservacion !== 'TODOS' ||
+          selectedCategoria !== 'TODOS' ||
+          selectedRegistrador !== 'TODOS' ||
+          onlyPendingReprint) && (
+          <div className="flex justify-end pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setSearchInput('');
+                setDebouncedSearch('');
+                setSelectedOficina('TODOS');
+                setSelectedEstado('TODOS');
+                setSelectedConservacion('TODOS');
+                setSelectedCategoria('TODOS');
+                setSelectedRegistrador('TODOS');
+                setOnlyPendingReprint(false);
+                setCurrentPage(1);
+              }}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors"
+            >
+              <RotateCcw size={12} />
+              <span>Limpiar filtros</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 2. Barra Contextual de Selección Múltiple (solo Administrador) */}
@@ -1241,6 +1327,83 @@ export const BienesPage: React.FC = () => {
                 </div>
               )}
 
+              {/* Tarjeta Auditoría de Registro (separada del Responsable del bien) */}
+              <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                  <UserCheck size={13} className="text-slate-500" />
+                  <span>Auditoría de Registro</span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+                  <div className="bg-white rounded-md p-2 border border-slate-200/80">
+                    <span className="text-[10px] font-semibold uppercase text-slate-400 block">
+                      Registrado por
+                    </span>
+                    {detailModalBien.registrado_por ? (
+                      <>
+                        <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                          <span className="font-bold text-slate-800">
+                            {detailModalBien.registrado_por.nombre}
+                          </span>
+                          {detailModalBien.registrado_por.rol && (
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                              {detailModalBien.registrado_por.rol}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-slate-500 block mt-0.5">
+                          {detailModalBien.created_at
+                            ? new Date(detailModalBien.created_at).toLocaleString('es-PE', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })
+                            : 'Sin fecha'}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-slate-500 italic block mt-0.5">No registrado</span>
+                    )}
+                  </div>
+
+                  <div className="bg-white rounded-md p-2 border border-slate-200/80">
+                    <span className="text-[10px] font-semibold uppercase text-slate-400 block">
+                      Última modificación por
+                    </span>
+                    {detailModalBien.actualizado_por ? (
+                      <>
+                        <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                          <span className="font-bold text-slate-800">
+                            {detailModalBien.actualizado_por.nombre}
+                          </span>
+                          {detailModalBien.actualizado_por.rol && (
+                            <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                              {detailModalBien.actualizado_por.rol}
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[10px] text-slate-500 block mt-0.5">
+                          {detailModalBien.updated_at
+                            ? new Date(detailModalBien.updated_at).toLocaleString('es-PE', {
+                                day: '2-digit',
+                                month: 'short',
+                                year: 'numeric',
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })
+                            : 'Sin fecha'}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-slate-500 italic block mt-0.5">
+                        Sin modificaciones registradas
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
               <div className="pt-3 border-t border-slate-200 flex justify-end gap-2">
                 {detailModalBien.estado_registro !== 'BAJA' && (
                   <button
@@ -1374,6 +1537,7 @@ export const BienesPage: React.FC = () => {
                     setEditPhotoFile(null);
                     setEditPhotoPreview(null);
                     fetchBienes();
+                    fetchRegistradores();
                   } else {
                     setEditError(res.data.message || 'No se pudo actualizar el bien.');
                   }

@@ -132,6 +132,22 @@ class Bien extends Model
     }
 
     /**
+     * Usuario del sistema que registró (creó) inicialmente este bien.
+     */
+    public function registradoPor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'registrado_por_id');
+    }
+
+    /**
+     * Usuario del sistema que realizó la última modificación de este bien.
+     */
+    public function actualizadoPor(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'actualizado_por_id');
+    }
+
+    /**
      * Oficina donde se encuentra asignado o ubicado el bien.
      */
     public function oficina(): BelongsTo
